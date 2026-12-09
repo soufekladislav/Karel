@@ -13,7 +13,7 @@
       <a href="/projects/{{ project.id }}?view=development" class="{% if view=='development' %}active{% endif %}">Přehled</a>
       <a href="/projects/{{ project.id }}?view=tasks" class="{% if view=='tasks' %}active{% endif %}">Úkoly</a>
       <a href="/projects/{{ project.id }}?view=testing" class="{% if view=='testing' %}active{% endif %}">Testování</a>
-      <a href="/projects/{{ project.id }}?view=releases" class="{% if view in ['releases','outputs'] %}active{% endif %}">Výstupy</a>
+      <a href="/projects/{{ project.id }}?view=releases" class="{% if view in ['releases','outputs'] %}active{% endif %}">Release</a>
       <a href="/projects/{{ project.id }}?view=history" class="{% if view=='history' %}active{% endif %}">Historie</a>
       <details class="karel-more"><summary>Další</summary><a href="/projects/{{ project.id }}?view=files">Soubory</a><a href="/projects/{{ project.id }}?view=components">Komponenty</a></details>
     </nav>
@@ -290,7 +290,7 @@
         </details>
         {% endif %}
       </section>
-      {% include '_project_journey.html' %}
+      <details class="fresh-detail"><summary>Průvodce projektem</summary>{% include '_project_journey.html' %}</details>
       <section class="karel-connector-truth">
         <strong>Úpravy webu zatím vyžadují samostatné schválení a dokončení zápisového konektoru.</strong>
         <p>Karel může analyzovat načtený stav a připravovat návrhy. Samotná změna na WordPressu se z tohoto projektu ještě neodesílá.</p>
@@ -339,7 +339,7 @@
     <div class="content-view fresh-clean"><header class="view-head"><div><div class="eyebrow">Ověřování</div><h2>Testování <span class="fresh-dev">Ve vývoji</span></h2><p>Samostatné testovací scénáře a výsledky zatím nejsou implementované.</p></div></header><div class="fresh-summary"><strong>Úkoly ve stavu testování</strong><span>{{ task_counts.testing }} položek</span><a href="/projects/{{ project.id }}?view=tasks" class="btn secondary small">Otevřít úkoly</a></div><details class="fresh-detail"><summary>Budoucí testovací protokoly</summary><div class="fresh-detail-body">Testovací scénáře, kontrolní body, výsledek, odpovědná osoba, vazba na release a regresní testy. Stav úkolu „V testování“ zatím neznamená, že test proběhl.</div></details></div>
     {% elif view == 'development' %}
     <div class="content-view" id="project-map">
-      <header class="view-head"><div><div class="eyebrow">ŘÍZENÍ PROJEKTU</div><h2>{{ project.name }}</h2><p>Obchodní cíl, aktuální stav a jeden další krok. Podrobné zadání zůstává v dokumentaci.</p></div><div class="view-head-actions">{% if can_edit %}<a class="btn secondary" href="/projects/{{ project.id }}?view=manage">Spravovat projekt</a>{% endif %}<a class="btn secondary" href="/projects/{{ project.id }}?view=docs">Zadání</a><a class="btn primary" href="/projects/{{ project.id }}?view=chat">Probrat s Karlem</a></div></header>
+      <header class="view-head"><div><div class="eyebrow">ŘÍZENÍ PROJEKTU</div><h2>{{ project.name }}</h2></div></header>
 
       {% if project_mode == 'general' and can_edit %}
       <section class="karel-type-choice">
@@ -380,7 +380,9 @@
         {% if project_spec.get('project_deadline') %}<span>Cílový termín: {{ project_spec.get('project_deadline') }}</span>{% endif %}
       </div>
 
+      <details class="fresh-detail" {% if pending_schedule %}open{% endif %}><summary>Harmonogram projektu{% if pending_schedule %} · čeká na schválení{% endif %}</summary>
       {% include '_project_timeline.html' %}
+      </details>
 
       {% if not project_has_activity and project_mode == 'general' %}
       <section class="karel-project-empty-start">
@@ -393,6 +395,7 @@
         </div>
       </section>
       {% else %}
+      <details class="fresh-detail"><summary>Souhrn a rozsah projektu</summary>
       <div class="workboard-grid project-summary-grid">
         <section class="workboard-card"><div class="workboard-card-top"><b>Workflow projektu</b><a href="#workflow">7 etap →</a></div><div class="workboard-number">{{ stages|selectattr('status','equalto','completed')|list|length }}/7 <small>dokončeno</small></div><div class="workboard-stats">{% set active_stages = stages|selectattr('status','equalto','active')|list %}{% if active_stages %}Aktuálně řešíš: {{ active_stages[0].title }}{% else %}Zatím není označena aktivní etapa{% endif %}</div></section>
         <section class="workboard-card"><div class="workboard-card-top"><b>Úkoly a požadavky</b><a href="/projects/{{ project.id }}?view=tasks">Vše →</a></div><div class="workboard-number">{{ task_counts.todo + task_counts.working + task_counts.testing + task_counts.waiting_user + task_counts.failed }} <small>otevřených</small></div><div class="workboard-stats">{{ task_counts.working }} ve vývoji · {{ task_counts.testing }} v testování · {{ task_counts.waiting_user }} čeká na tebe</div></section>
@@ -402,12 +405,13 @@
 
       <div class="karel-scope-brief"><div><b>Rozsah projektu</b><p>{{ project_scope_preview }}</p></div><a class="karel-text-link" href="/projects/{{ project.id }}?view=docs">Detail v dokumentaci →</a></div>
 
+      </details>
       {% endif %}
       {% if project_mode in ('wordpress','github') %}
       {% include '_project_journey.html' %}
       {% endif %}
 
-<section id="workflow" class="workflow-shell compact-workflow">
+<details class="fresh-detail" {% if stage_alerts %}open{% endif %}><summary>Projektové etapy{% if stage_alerts %} · upozornění{% endif %}</summary><section id="workflow" class="workflow-shell compact-workflow">
   <div class="workflow-heading"><div><span class="eyebrow">FRESH DEVELOPMENT STANDARD</span><h3>Projektové workflow · 7 etap</h3><p>Každá etapa má vlastní termín, očekávaný výsledek a podmínky převzetí. Zadání zůstává v dokumentaci, tady řídíme postup a harmonogram.</p></div><a class="btn secondary small" href="/projects/{{ project.id }}?view=chat">Probrat harmonogram v chatu →</a></div>
   {% if stage_alerts %}<div class="workflow-alerts" role="status">{% for a in stage_alerts %}<div class="workflow-warning {{ a.level }}">{{ a.text }}</div>{% endfor %}</div>{% endif %}
   <div class="workflow-list compact-list">
@@ -425,11 +429,11 @@
   {% endfor %}
   </div>
   <div class="workflow-footnote">Průběžné testování patří do každé etapy. Automatické e-mailové a push připomínky zatím nejsou zapnuté; upozornění na termíny se zobrazují v přehledu projektu i na nástěnce účtu.</div>
-</section>
+</section></details>
 
       <div class="workboard-grid">
-        <section class="workboard-card"><div class="workboard-card-top"><b>Poslední úkoly</b><a href="/projects/{{ project.id }}?view=tasks">Vše →</a></div><details class="workboard-expand" open><summary>Otevřít seznam</summary>{% for item in tasks[:5] %}<div class="workboard-list-row"><span>{{ item.title }}</span><small>{{ status_labels.get(item.status,item.status) }}</small></div>{% else %}<p>Úkoly zatím nejsou zadány.</p>{% endfor %}</details></section>
-        <section class="workboard-card"><div class="workboard-card-top"><b>Poslední aktivita</b><a href="/projects/{{ project.id }}?view=history">Historie →</a></div><details class="workboard-expand" open><summary>Otevřít historii</summary>{% for e in events[:5] %}<div class="workboard-list-row"><span>{{ e.event_type|replace('_',' ')|title }}</span><small>{{ e.created_at.strftime('%d.%m.%Y %H:%M') if e.created_at else '' }}</small></div>{% else %}<p>Zatím bez záznamů.</p>{% endfor %}</details></section>
+        <section class="workboard-card"><div class="workboard-card-top"><b>Poslední úkoly</b><a href="/projects/{{ project.id }}?view=tasks">Vše →</a></div><details class="workboard-expand"><summary>Otevřít seznam</summary>{% for item in tasks[:5] %}<div class="workboard-list-row"><span>{{ item.title }}</span><small>{{ status_labels.get(item.status,item.status) }}</small></div>{% else %}<p>Úkoly zatím nejsou zadány.</p>{% endfor %}</details></section>
+        <section class="workboard-card"><div class="workboard-card-top"><b>Poslední aktivita</b><a href="/projects/{{ project.id }}?view=history">Historie →</a></div><details class="workboard-expand"><summary>Otevřít historii</summary>{% for e in events[:5] %}<div class="workboard-list-row"><span>{{ e.event_type|replace('_',' ')|title }}</span><small>{{ e.created_at.strftime('%d.%m.%Y %H:%M') if e.created_at else '' }}</small></div>{% else %}<p>Zatím bez záznamů.</p>{% endfor %}</details></section>
       </div>
     </div>
     {% elif view == 'outputs' %}
