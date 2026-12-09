@@ -1056,6 +1056,8 @@ async def floating_assistant_send(
         message:str=Form(''), screen_context:str=Form('chat'),
         focus_target:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     p=get_project_or_404(db,u,project_id,write=True)
     if not message.strip():
         raise HTTPException(400,'Napiš Karlovi zprávu.')
@@ -1106,6 +1108,8 @@ def floating_assistant_approve(
 @app.post('/projects/{project_id}/chat/{chat_id}/send')
 async def send_message(request:Request, project_id:int, chat_id:int, message:str=Form(''), attachments:list[UploadFile]=File(default=[]), return_view:str=Form('chat'), screen_context:str=Form(''), focus_target:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     safe_views = {'chat','docs','development','tasks','github','website','manage','settings','testing','releases','outputs','history','files','components'}
@@ -1441,6 +1445,8 @@ async def continue_assistant_message(request:Request,project_id:int,chat_id:int,
     explicitly requests continuation and stays in the same conversation.
     """
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     last=db.scalar(select(Message).where(Message.chat_id==c.id).order_by(Message.id.desc()))
@@ -1467,6 +1473,8 @@ async def continue_assistant_message(request:Request,project_id:int,chat_id:int,
 @app.post('/projects/{project_id}/chat/{chat_id}/retry')
 async def retry_message(request:Request, project_id:int, chat_id:int, db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     user_msg=db.scalar(select(Message).where(Message.chat_id==c.id, Message.role=='user').order_by(Message.id.desc()))
