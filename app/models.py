@@ -153,3 +153,19 @@ class GitHubRepoLink(Base):
     last_error: Mapped[str|None] = mapped_column(String(350), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+
+
+class FreshChatHostSession(Base):
+    """Short-lived hashed host capability, revalidated against live ACL.
+
+    Local IDs are intentionally not foreign keys: deleting a user/project
+    immediately invalidates the callback without retaining blocked references.
+    """
+    __tablename__ = "fresh_chat_host_sessions"
+    ref_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    group_hash: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    project_id: Mapped[int] = mapped_column(Integer, index=True)
+    module: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
