@@ -1,5 +1,8 @@
 # Karel – projektový manažer a orchestrátor vývoje
 
+> **Společná architektura Fresh Crackers (9. 12. 2026):** [FRESH-ARCHITECTURE.md](FRESH-ARCHITECTURE.md) – cílový standard a role tohoto projektu; má přednost před historickými návrhy architektury. Starší dokumentace zůstává evidencí dosavadního stavu.
+
+
 **Aktuální vývojová verze v GitHub `main`: `2.0.0-alpha.38-action-chat`.**
 Základní repozitář: [soufekladislav/Karel](https://github.com/soufekladislav/Karel).
 
