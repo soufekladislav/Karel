@@ -94,10 +94,12 @@ class AssistantFlowTests(unittest.TestCase):
     def test_conversation_schedule_approval_returns_verified_receipt(self):
         from app import main
         text = ("Souhlasím s úpravou plánu při omezeném testování. "
-                "Tudíž mi zapracuj do pipeline plán do 20.12.")
+                "Tudíž mi zapracuj do pipeline plán do 20.12.2026.")
         with patch("app.main.require_user",return_value=self.user), \
-             patch("app.main.date",wraps=date) as fake_date:
+             patch("app.main.date",wraps=date) as fake_date, \
+             patch("app.services.project_schedule_replan.date", wraps=date) as planner_date:
             fake_date.today.return_value = NOW
+            planner_date.today.return_value = NOW
             result = asyncio.run(main.floating_assistant_send(
                 SimpleNamespace(),self.project.id,chat_id=self.chat.id,
                 message=text,screen_context="development",db=self.db))
