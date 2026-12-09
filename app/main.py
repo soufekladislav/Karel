@@ -52,7 +52,8 @@ from .services.state_parser import apply_state
 from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, dismiss_pending_for_chat, choose_pending_field, create_pending_action
 from .services.files import save_upload, absolute_path, create_bundle, save_library_upload, absolute_library_path
 from .services.attachment_reader import attachments_context
-from .services import fresh_key
+from .services import fresh_key, fresh_chat_host
+import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
@@ -80,7 +81,12 @@ async def browser_mutation_security(request: Request, call_next):
         return HTMLResponse('Karel není bezpečně nakonfigurován. Kontaktuj správce serveru.',
                             status_code=503)
     if request.method.upper() in {'POST', 'PUT', 'PATCH', 'DELETE'}:
-        if not allow_browser_mutation(request.headers, settings.app_url):
+        # Only the single machine callback may bypass browser origin checks,
+        # and only with the distinct configured host bearer credential.
+        if request.url.path == "/v1/chat/context" and request.method == "POST":
+            if not fresh_chat_host.service_authorized(request.headers):
+                return JSONResponse({"allowed": False}, status_code=403)
+        elif not allow_browser_mutation(request.headers, settings.app_url):
             return HTMLResponse('Požadavek byl odmítnut z bezpečnostních důvodů (původ formuláře).',
                                 status_code=403)
     response = await call_next(request)
@@ -251,7 +257,9 @@ def ctx(request, user=None, **extra):
                 ))
             sidebar_projects = sidebar_db.scalars(sidebar_query.order_by(Project.name)).all()
     return {'request': request, 'user': user, 'app_name': settings.app_name,
-            'status_labels': STATUS_LABELS, 'sidebar_projects': sidebar_projects, **extra}
+            'status_labels': STATUS_LABELS, 'sidebar_projects': sidebar_projects,
+            'fresh_chat_pilot': fresh_chat_host.enabled(user),
+            'fresh_chat_app_code': settings.fresh_chat_app_code, **extra}
 
 def require_user(request: Request, db: Session):
     u = current_user(request, db)
@@ -379,7 +387,65 @@ def login(request: Request, email: str=Form(...), password: str=Form(...), db: S
 
 @app.post('/logout')
 def logout(request: Request):
+    group = request.session.get("karel_fresh_chat_group")
+    uid = request.session.get("user_id")
+    if group and uid:
+        try:
+            with SessionLocal() as db:
+                fresh_chat_host.revoke(db, uid, group)
+        except Exception:
+            # Do not claim successful revocation when DB is unavailable.
+            request.session.clear()
+            return HTMLResponse("Místní relace skončila, Fresh Chat revokaci nelze ověřit.", status_code=503)
     request.session.clear(); return RedirectResponse('/login',303)
+
+
+@app.post("/fresh-chat/bootstrap")
+def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get_db)):
+    u = current_user(request, db)
+    if not fresh_chat_host.enabled(u):
+        return JSONResponse({"error": "Fresh Chat není povolen."}, status_code=403)
+    try:
+        context = body.get("context")
+        if not isinstance(context, dict) or body.get("mode") != "drawer":
+            raise ValueError()
+        project = db.get(Project, fresh_chat_host.local_id(context.get("project_id")))
+        role = project_role(db, u, project) if project else ""
+        if not role or project.status == "archived":
+            raise ValueError()
+        group = request.session.setdefault("karel_fresh_chat_group", secrets.token_urlsafe(32))
+        payload = fresh_chat_host.new_session(db, u, project, role, group,
+            context.get("module"), body.get("nonce"))
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "Pracovní kontext není dostupný."}, status_code=403)
+    except Exception:
+        db.rollback()
+        return JSONResponse({"error": "Pracovní relaci nelze připravit."}, status_code=503)
+    try:
+        result = fresh_chat_host.post_chat("/v1/embed/sessions", payload)
+        grant = result.get("grant")
+        if not isinstance(grant, str) or not grant or len(grant) > 512:
+            raise ValueError()
+        return JSONResponse({"grant": grant})
+    except Exception:
+        try:
+            fresh_chat_host.revoke(db, u.id, group)
+        except Exception:
+            db.rollback()
+        return JSONResponse({"error": "Fresh Chat není dostupný nebo účet není propojen."}, status_code=503)
+
+
+@app.post("/v1/chat/context")
+def fresh_chat_context(request: Request, body: dict, db: Session = Depends(get_db)):
+    if not fresh_chat_host.service_authorized(request.headers):
+        return JSONResponse({"allowed": False}, status_code=403)
+    try:
+        return JSONResponse(fresh_chat_host.authorize_context(db, body, project_role))
+    except (ValueError, TypeError):
+        return JSONResponse({"allowed": False}, status_code=403)
+    except Exception:
+        db.rollback()
+        return JSONResponse({"allowed": False}, status_code=503)
 
 @app.get('/', response_class=HTMLResponse)
 def dashboard(request: Request, db: Session=Depends(get_db)):
@@ -990,6 +1056,8 @@ async def floating_assistant_send(
         message:str=Form(''), screen_context:str=Form('chat'),
         focus_target:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     p=get_project_or_404(db,u,project_id,write=True)
     if not message.strip():
         raise HTTPException(400,'Napiš Karlovi zprávu.')
@@ -1040,6 +1108,8 @@ def floating_assistant_approve(
 @app.post('/projects/{project_id}/chat/{chat_id}/send')
 async def send_message(request:Request, project_id:int, chat_id:int, message:str=Form(''), attachments:list[UploadFile]=File(default=[]), return_view:str=Form('chat'), screen_context:str=Form(''), focus_target:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     safe_views = {'chat','docs','development','tasks','github','website','manage','settings','testing','releases','outputs','history','files','components'}
@@ -1375,6 +1445,8 @@ async def continue_assistant_message(request:Request,project_id:int,chat_id:int,
     explicitly requests continuation and stays in the same conversation.
     """
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     last=db.scalar(select(Message).where(Message.chat_id==c.id).order_by(Message.id.desc()))
@@ -1401,6 +1473,8 @@ async def continue_assistant_message(request:Request,project_id:int,chat_id:int,
 @app.post('/projects/{project_id}/chat/{chat_id}/retry')
 async def retry_message(request:Request, project_id:int, chat_id:int, db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
+    if fresh_chat_host.enabled(u):
+        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
     c=db.get(Chat,chat_id)
     if not c or c.project_id!=p.id: raise HTTPException(404)
     user_msg=db.scalar(select(Message).where(Message.chat_id==c.id, Message.role=='user').order_by(Message.id.desc()))

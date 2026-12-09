@@ -1,0 +1,124 @@
+"""Central host pilot: only verified local project data may cross the boundary."""
+import json
+import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.database import Base
+from app.models import User, Project, ProjectMember, Task, FreshChatHostSession
+from app.services import fresh_chat_host as host
+from app import main
+
+
+class FreshChatHostTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite+pysqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.db = sessionmaker(bind=self.engine)()
+        self.owner = User(email="owner@example.invalid", password_hash="x", role="user")
+        self.other = User(email="other@example.invalid", password_hash="x", role="user")
+        self.db.add_all([self.owner, self.other]); self.db.flush()
+        self.project = Project(owner_id=self.owner.id, name="Pilot")
+        self.foreign = Project(owner_id=self.other.id, name="Foreign")
+        self.db.add_all([self.project, self.foreign]); self.db.flush()
+        self.db.add_all([
+            Task(project_id=self.project.id, title="VISIBLE", status="todo"),
+            Task(project_id=self.foreign.id, title="FOREIGN_SECRET", status="todo"),
+        ])
+        self.db.commit()
+        self.flags = patch.multiple(host.settings, fresh_chat_enabled=True,
+            fresh_chat_app_code="karel-stage", fresh_chat_secret="s" * 48,
+            app_url="https://dev-karel.freshcrackers.cz",
+            fresh_chat_user_ids=str(self.owner.id))
+        self.flags.start()
+        self.addCleanup(self.flags.stop)
+        self.addCleanup(self.engine.dispose)
+        self.addCleanup(self.db.close)
+
+    def issue(self):
+        return host.new_session(self.db, self.owner, self.project, "owner",
+            "browser-group", "tasks", "a" * 32)
+
+    def test_hash_and_read_scope(self):
+        payload = self.issue()
+        self.assertIsNone(self.db.get(FreshChatHostSession, payload["host_session_ref"]))
+        out = host.authorize_context(self.db, payload, main.project_role)
+        self.assertTrue(out["allowed"])
+        raw = json.dumps(out)
+        self.assertIn("VISIBLE", raw)
+        self.assertNotIn("FOREIGN_SECRET", raw)
+        self.assertNotIn(payload["host_session_ref"], raw)
+        self.assertNotIn("s" * 48, raw)
+
+    def test_project_and_user_cannot_be_substituted(self):
+        payload = self.issue()
+        for key, value in (("project_id", str(self.foreign.id)),
+            ("external_user_id", str(self.other.id)), ("app_code", "karel"),
+            ("organization_id", "1"), ("module", "docs")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                host.authorize_context(self.db, dict(payload, **{key: value}), main.project_role)
+
+    def test_revocation_and_expiry(self):
+        payload = self.issue()
+        row = self.db.get(FreshChatHostSession, host.digest(payload["host_session_ref"]))
+        row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        self.db.commit()
+        with self.assertRaises(ValueError):
+            host.authorize_context(self.db, payload, main.project_role)
+        payload = self.issue()
+        host.revoke(self.db, self.owner.id, "browser-group")
+        with self.assertRaises(ValueError):
+            host.authorize_context(self.db, payload, main.project_role)
+
+    def test_changed_acl_invalidates_session(self):
+        payload = self.issue()
+        self.project.owner_id = self.other.id
+        self.db.add(ProjectMember(project_id=self.project.id, user_id=self.owner.id, role="viewer"))
+        self.db.commit()
+        with self.assertRaises(ValueError):
+            host.authorize_context(self.db, payload, main.project_role)
+
+    def test_bearer_and_allowlist(self):
+        self.assertTrue(host.enabled(self.owner))
+        self.assertFalse(host.enabled(self.other))
+        self.assertTrue(host.service_authorized({"Authorization": "Bearer " + "s" * 48}))
+        self.assertFalse(host.service_authorized({"Authorization": "Bearer wrong"}))
+        with patch.object(host.settings, "fresh_chat_enabled", False):
+            self.assertFalse(host.enabled(self.owner))
+            self.assertFalse(host.service_authorized({"Authorization": "Bearer " + "s" * 48}))
+
+    def test_bootstrap_refuses_foreign_project_and_does_not_call_chat(self):
+        request = SimpleNamespace(session={})
+        with patch.object(main, "current_user", return_value=self.owner), \
+             patch.object(host, "post_chat") as provider:
+            response = main.fresh_chat_bootstrap(request, {"mode": "drawer",
+                "nonce": "a" * 32, "context": {"project_id": str(self.foreign.id), "module": "tasks"}}, self.db)
+        self.assertEqual(response.status_code, 403)
+        provider.assert_not_called()
+
+    def test_bootstrap_exposes_only_grant(self):
+        request = SimpleNamespace(session={})
+        with patch.object(main, "current_user", return_value=self.owner), \
+             patch.object(host, "post_chat", return_value={"ok": True, "grant": "test-grant"}) as provider:
+            response = main.fresh_chat_bootstrap(request, {"mode": "drawer",
+                "nonce": "a" * 32, "context": {"project_id": str(self.project.id), "module": "tasks"}}, self.db)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.body), {"grant": "test-grant"})
+        args = provider.call_args.args
+        self.assertEqual(args[0], "/v1/embed/sessions")
+        self.assertEqual(args[1]["external_user_id"], str(self.owner.id))
+
+    def test_callback_requires_distinct_service_bearer(self):
+        payload = self.issue()
+        response = main.fresh_chat_context(SimpleNamespace(headers={}), payload, self.db)
+        self.assertEqual(response.status_code, 403)
+        response = main.fresh_chat_context(
+            SimpleNamespace(headers={"Authorization": "Bearer " + "s" * 48}), payload, self.db)
+        self.assertEqual(response.status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

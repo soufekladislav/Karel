@@ -1,0 +1,162 @@
+"""Opt-in, read-only host pilot for the central Fresh Chat connector.
+
+The browser never sees service credentials. Short-lived host sessions are
+stored as hashes and checked against live local project ACL on every callback.
+No tool writes or model routing are implemented here.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy import delete, func, select
+
+from ..config import settings
+from ..models import FreshChatHostSession, GitHubRepoLink, Project, Task, User
+from .assistant_work_context import SCREENS
+
+CHAT_ORIGIN = "https://chat.freshcrackers.cz"
+TOKEN = re.compile(r"[A-Za-z0-9_-]{40,128}")
+NONCE = re.compile(r"[A-Za-z0-9_-]{16,190}")
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def configured() -> bool:
+    try:
+        p = urlsplit(settings.app_url)
+        return bool(settings.fresh_chat_enabled
+            and settings.fresh_chat_app_code in ("karel", "karel-stage")
+            and TOKEN.fullmatch(settings.fresh_chat_secret)
+            and p.scheme == "https" and p.hostname
+            and p.hostname.endswith(".freshcrackers.cz")
+            and not p.username and not p.password and p.port in (None, 443)
+            and settings.app_url == "https://" + p.netloc)
+    except (ValueError, TypeError):
+        return False
+
+
+def enabled(user) -> bool:
+    ids = {x.strip() for x in settings.fresh_chat_user_ids.split(",")}
+    return bool(user and configured() and str(user.id) in ids)
+
+
+def service_authorized(headers) -> bool:
+    return configured() and hmac.compare_digest(
+        headers.get("Authorization", "").encode("utf-8"),
+        ("Bearer " + settings.fresh_chat_secret).encode("utf-8"))
+
+
+def local_id(value) -> int:
+    if isinstance(value, bool) or not re.fullmatch(r"[1-9][0-9]{0,9}", str(value)):
+        raise ValueError("Invalid local ID")
+    return int(value)
+
+
+def role_revision(user, project, role) -> str:
+    return digest(json.dumps([user.id, project.id, role], separators=(",", ":")))
+
+
+def revoke(db, user_id: int, group: str) -> None:
+    db.execute(delete(FreshChatHostSession).where(
+        FreshChatHostSession.user_id == user_id,
+        FreshChatHostSession.group_hash == digest(group)))
+    db.commit()
+
+
+def new_session(db, user, project, role, group, module, nonce) -> dict:
+    if (not enabled(user) or not role or project.status == "archived"
+            or module not in SCREENS or not isinstance(nonce, str)
+            or not NONCE.fullmatch(nonce)):
+        raise ValueError("Unauthorized context")
+    now = datetime.utcnow()
+    db.execute(delete(FreshChatHostSession).where(
+        FreshChatHostSession.expires_at <= now))
+    db.execute(delete(FreshChatHostSession).where(
+        FreshChatHostSession.user_id == user.id,
+        FreshChatHostSession.group_hash == digest(group)))
+    raw = secrets.token_urlsafe(48)
+    db.add(FreshChatHostSession(ref_hash=digest(raw), group_hash=digest(group),
+        user_id=user.id, project_id=project.id, module=module,
+        revision=role_revision(user, project, role),
+        expires_at=now + timedelta(minutes=16)))
+    db.commit()
+    return dict(app_code=settings.fresh_chat_app_code, origin=settings.app_url,
+        external_user_id=str(user.id), host_session_ref=raw, organization_id=None,
+        project_id=str(project.id), module=module, resource_id=None,
+        nonce=nonce, mode="drawer")
+
+
+def post_chat(path: str, payload: dict) -> dict:
+    if path not in ("/v1/embed/sessions", "/v1/embed/pair") or not configured():
+        raise ValueError("Fresh Chat host not configured")
+    headers = {"Authorization": "Bearer " + settings.fresh_chat_secret,
+               "Accept": "application/json"}
+    with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0),
+                      follow_redirects=False) as client:
+        with client.stream("POST", CHAT_ORIGIN + path, json=payload, headers=headers) as res:
+            if res.status_code not in (200, 201):
+                raise ValueError("Fresh Chat rejected host")
+            data = bytearray()
+            for chunk in res.iter_bytes():
+                data.extend(chunk)
+                if len(data) > 16000:
+                    raise ValueError("Fresh Chat response too large")
+    result = json.loads(data)
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        raise ValueError("Fresh Chat did not confirm operation")
+    return result
+
+
+def authorize_context(db, body: dict, get_role) -> dict:
+    if (body.get("app_code") != settings.fresh_chat_app_code
+            or body.get("organization_id") is not None
+            or body.get("resource_id") is not None):
+        raise ValueError("Wrong scope")
+    raw = body.get("host_session_ref")
+    if not isinstance(raw, str) or not TOKEN.fullmatch(raw):
+        raise ValueError("Invalid session")
+    row = db.get(FreshChatHostSession, digest(raw))
+    if (not row or row.expires_at <= datetime.utcnow()
+            or local_id(body.get("external_user_id")) != row.user_id
+            or local_id(body.get("project_id")) != row.project_id
+            or body.get("module") != row.module):
+        raise ValueError("Session expired or mismatched")
+    user, project = db.get(User, row.user_id), db.get(Project, row.project_id)
+    if not enabled(user) or not project or project.status == "archived":
+        raise ValueError("Access revoked")
+    role = get_role(db, user, project)
+    if not role or role_revision(user, project, role) != row.revision:
+        raise ValueError("ACL changed")
+    predicate = (Task.project_id == project.id, Task.status != "done")
+    count = db.scalar(select(func.count(Task.id)).where(*predicate)) or 0
+    tasks = db.scalars(select(Task).where(*predicate)
+        .order_by(Task.priority.desc(), Task.id).limit(25)).all()
+    link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
+    snapshot = {
+        "source": "Karel local database; GitHub metadata is cached, not a live audit",
+        "project": {"id": project.id, "name": project.name[:120], "role": role},
+        "open_tasks_count": count,
+        "open_tasks": [{"id": t.id, "title": t.title[:160], "status": t.status,
+                        "href": "/projects/" + str(project.id) + "?view=tasks"} for t in tasks],
+        "tasks_truncated": count > len(tasks),
+        "github": {"repository": link.repository_full_name,
+                   "last_synced_at": link.last_synced_at.isoformat() if link.last_synced_at else None,
+                   "has_error": bool(link.last_error)} if link else None,
+        "work_api": "read-only pilot; no writes or deployment"
+    }
+    while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["open_tasks"]:
+        snapshot["open_tasks"].pop()
+        snapshot["tasks_truncated"] = True
+    return dict(allowed=True, authorization_revision=row.revision,
+        organization_label="", project_label=project.name[:120],
+        module_label=SCREENS[row.module], scope_snapshot=snapshot,
+        snapshot_scope_wide=True)
