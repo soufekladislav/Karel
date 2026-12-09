@@ -15,6 +15,11 @@ class Settings:
     admin_password = os.getenv('ADMIN_PASSWORD', '')
     admin_name = os.getenv('ADMIN_NAME', 'Administrátor')
     superadmin_email = os.getenv('SUPERADMIN_EMAIL', 'soufek@freshcrackers.cz').strip().lower()
+    # Central Fresh Chat host: explicit allowlisted internal pilot only.
+    fresh_chat_enabled = os.getenv("KAREL_FRESH_CHAT_ENABLED", "false").lower() in ("1", "true", "yes", "on")
+    fresh_chat_secret = os.getenv("KAREL_FRESH_CHAT_SECRET", "")
+    fresh_chat_user_ids = os.getenv("KAREL_FRESH_CHAT_USER_IDS", "")
+    fresh_chat_app_code = os.getenv("KAREL_FRESH_CHAT_APP_CODE", "karel")
     engine_url = os.getenv('FRESH_AI_ENGINE_URL', '').rstrip('/')
     engine_chat_path = os.getenv('FRESH_AI_ENGINE_CHAT_PATH', '/v1/engine/run')
     engine_health_path = os.getenv('FRESH_AI_ENGINE_HEALTH_PATH', '/v1/health')

@@ -14,6 +14,7 @@
     </div>
   </header>
 
+  {% if not projects %}
   <section class="karel-two-journeys" aria-label="S čím ti může Karel pomoci">
     <div class="karel-choice-heading">
       <h2>S čím ti můžu pomoci?</h2>
@@ -36,6 +37,7 @@
       </article>
     </div>
   </section>
+  {% endif %}
   <div id="new-project" class="drawer {% if request.query_params.get('new') %}open{% endif %}">
     <form method="post" action="/projects" class="card form-grid" id="karel-new-project-form">
       <div class="karel-create-intro"><div class="eyebrow">NOVÝ PROJEKT</div><h2>Začneme jednoduše</h2>
@@ -65,6 +67,7 @@
   {% if request.query_params.get('notice') %}<div class="notice-box" role="status">{{ request.query_params.get('notice') }}</div>{% endif %}
   {% if request.query_params.get('error') %}<div class="error-box" role="alert">{{ request.query_params.get('error') }}</div>{% endif %}
 
+  <details class="fresh-detail"><summary>Souhrn všech projektů · {{ dashboard_totals.waiting_user }} čeká na tebe · {{ dashboard_totals.failed }} chyb</summary>
   <section class="karel-portfolio-stats" aria-label="Stav projektů">
     <div><strong>{{ projects|length }}</strong><span>aktivních projektů</span></div>
     <div><strong>{{ dashboard_totals.open }}</strong><span>otevřených úkolů</span></div>
@@ -75,6 +78,7 @@
       <strong>{{ dashboard_totals.failed }}</strong><span>úkolů s chybou</span>
     </div>
   </section>
+  </details>
 
   {% if dashboard_totals.waiting_user or dashboard_totals.failed %}
   <div class="karel-attention-note" role="status">
@@ -145,13 +149,13 @@
           <div><span>Nejbližší krok</span><strong>{{ item.next_step.label }}</strong></div>
           <a href="/projects/{{ p.id }}{% if item.next_step.href == 'github' %}/github{% else %}?view={{ item.next_step.href }}{% endif %}">Přejít ke kroku <span aria-hidden="true">→</span></a>
         </div>
-        <div class="karel-project-card-footer">
+        <details class="fresh-detail"><summary>Další možnosti projektu</summary><div class="karel-project-card-footer">
           <a class="btn secondary small" href="/projects/{{ p.id }}?view=development">Přehled projektu</a>
           <a class="karel-text-link" href="/projects/{{ p.id }}?view=chat">Chat s Karlem</a>
           {% if item.can_edit %}
           <a class="karel-text-link karel-manage-card-link" href="/projects/{{ p.id }}?view=manage">Spravovat projekt →</a>
           {% endif %}
-        </div>
+        </div></details>
       </article>
     {% else %}
       <div class="karel-empty-state">

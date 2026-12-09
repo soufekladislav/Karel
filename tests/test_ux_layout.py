@@ -23,10 +23,13 @@ class WorkspaceUxTests(unittest.TestCase):
 
     def test_exact_primary_project_screen_groups_are_present(self):
         menu = (ROOT / 'app' / 'templates' / '_sidebar.html').read_text(encoding='utf-8')
-        for name in ('Chat s Karlem', 'Zadání a obchodní cíle', 'GitHub',
-                     'Pipeline projektu', 'Knihovny', 'Nastavení a účet'):
+        for name in ('Přehled', 'Zadání', 'Vývoj', 'Testování a release',
+                     'Chat s Karlem', 'GitHub', 'Knihovny', 'Nastavení a účet'):
             self.assertIn(name, menu)
-        self.assertNotIn('Vývoj a historie</summary>', menu)
+        self.assertIn('<summary>Další části projektu</summary>', menu)
+        self.assertIn('<summary>Nástroje a nastavení</summary>', menu)
+        self.assertIn('?view=development', menu)
+        self.assertIn('?view=testing', menu)
 
     def test_github_view_has_real_route_without_legacy_placeholder(self):
         page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
@@ -47,6 +50,10 @@ class WorkspaceUxTests(unittest.TestCase):
         self.assertIn('item.goal_preview', dashboard)
         self.assertIn('item.next_step.label', dashboard)
         self.assertIn('karel-project-focus', project)
+        self.assertIn('<summary>Souhrn a rozsah projektu</summary>', project)
+        self.assertIn('<summary>Harmonogram projektu', project)
+        self.assertIn('{% if pending_schedule %}open{% endif %}', project)
+        self.assertIn('<summary>Další možnosti projektu</summary>', dashboard)
         self.assertIn('project_goal_preview', project)
         self.assertNotIn("<p>{{ project_spec.get('functional_goal')", project)
         self.assertIn('karel-github-connection', github)
