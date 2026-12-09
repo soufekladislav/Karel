@@ -31,6 +31,11 @@ REPO = "soufekladislav/Karel"
 
 class ReplanTests(unittest.TestCase):
     def setUp(self):
+        # These historical regression scenarios explicitly model November 2026.
+        for module in ("app.main.date", "app.services.project_schedule_replan.date"):
+            clock = patch(module, wraps=date)
+            clock.start().today.return_value = NOW
+            self.addCleanup(clock.stop)
         self.engine = create_engine("sqlite+pysqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.db = sessionmaker(bind=self.engine)()
