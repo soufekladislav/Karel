@@ -1,13 +1,9 @@
 {# One mobile navigation shared by project screens, including GitHub. #}
 <nav class="project-mobile-nav" aria-label="Mobilní navigace projektu">
-  <a class="{% if view=='chat' %}active{% endif %}" href="/projects/{{ project.id }}?view=chat{% if active_chat %}&chat_id={{ active_chat.id }}{% endif %}" {% if view=='chat' %}aria-current="page"{% endif %}><span>CH</span>Chat</a>
-  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs" {% if view=='docs' %}aria-current="page"{% endif %}><span>Z</span>Zadání</a>
-  {% if project_mode == 'wordpress' %}
-  <a class="{% if view=='website' %}active{% endif %}" href="/projects/{{ project.id }}?view=website" {% if view=='website' %}aria-current="page"{% endif %}><span>WP</span>Web</a>
-  {% else %}
-  <a class="{% if view=='github' %}active{% endif %}" href="/projects/{{ project.id }}/github" {% if view=='github' %}aria-current="page"{% endif %}><span>GH</span>GitHub</a>
-  {% endif %}
-  <a class="{% if view in ['development','tasks','releases','testing','outputs','history','files','components'] %}active{% endif %}" href="/projects/{{ project.id }}?view=development"><span>PL</span>Pipeline</a>
+  <a class="{% if view=='development' %}active{% endif %}" href="/projects/{{ project.id }}?view=development"><span>P</span>Přehled</a>
+  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs"><span>Z</span>Zadání</a>
+  <a class="{% if view in ['tasks','github'] or view=='github' %}active{% endif %}" href="/projects/{{ project.id }}?view=tasks"><span>V</span>Vývoj</a>
+  <a class="{% if view in ['testing','releases','outputs'] %}active{% endif %}" href="/projects/{{ project.id }}?view=testing"><span>T</span>Testy</a>
   <button type="button" aria-controls="mobile-more" onclick="toggle('mobile-more')"><span>•••</span>Více</button>
 </nav>
 <div id="mobile-more" class="mobile-more-menu"><div class="mobile-more-card">
@@ -15,7 +11,9 @@
     <div class="project-karel"><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel"><div><b>{{ project.name }}</b><span>Další části projektu</span></div></div>
     <button type="button" class="pencil-btn" onclick="toggle('mobile-more')" aria-label="Zavřít nabídku">×</button>
   </div>
-  <a href="/projects/{{ project.id }}?view=docs">Zadání a obchodní cíle</a>
+  <a href="/projects/{{ project.id }}?view=chat">Chat s Karlem</a>
+  <a href="/projects/{{ project.id }}/github">GitHub</a>
+  {% if project_mode == 'wordpress' or view=='website' %}<a href="/projects/{{ project.id }}?view=website">Můj WordPress</a>{% endif %}
   <a href="/projects/{{ project.id }}?view=components">Komponenty · ve vývoji</a>
   <a href="/projects/{{ project.id }}?view=releases">Release · ve vývoji</a>
   <a href="/projects/{{ project.id }}?view=testing">Testování · ve vývoji</a>
