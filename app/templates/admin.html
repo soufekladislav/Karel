@@ -1,32 +1,44 @@
 {% extends "base.html" %}
 {% block content %}
+{% set labels={'verified':'Ověřeno','failed':'Chyba','partial':'Částečně ověřeno','paired':'Spárováno','unverified':'Neověřeno','not_configured':'Nenastaveno'} %}
 <div class="container">
-  <section class="hero-row"><div><div class="eyebrow">Supersprávce</div><h1>Admin konzole</h1><p class="muted">Uživatelé, provoz, server a manifest Karla na jednom místě.</p></div><div class="karel-guide small"><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel"><div><b>Karel {{ version }}</b><span>Projektový specialista · coding režim odložen.</span></div></div></section>
-  {# GitHub project intake belongs to My projects / project GitHub, not superadmin support. #}
-  <div class="admin-stats"><div><b>{{ stats.users }}</b><span>uživatelů</span></div><div><b>{{ stats.projects }}</b><span>projektů</span></div><div><b>{{ stats.messages }}</b><span>zpráv</span></div><div><b>{{ stats.files }}</b><span>souborů</span></div><div><b>{{ stats.library }}</b><span>knihovna</span></div></div>
-  <section class="card">
-    <div class="section-title"><div><h3>Kontrola základního zabezpečení</h3>
-      <p class="muted">Automaticky vyhodnocená konfigurace. Nejde o potvrzení bezpečnosti serveru, databázových záloh ani veřejné Git historie.</p></div></div>
-    <div class="system-list">
-      {% for check in security_checks.checks %}
-      <div><span>{{ check.label }}<small style="display:block;font-size:11px;line-height:1.5">{{ check.detail }}</small></span>
-        <b>{% if check.state=='ok' %}V pořádku{% elif check.state=='warning' %}Vyžaduje pozornost{% else %}Neověřeno{% endif %}</b>
+  <header class="hero-row"><div><div class="eyebrow">Supersprávce</div><h1>Admin konzole</h1><p class="muted">Karel {{ version }}</p></div><a class="btn secondary small" href="{{ manifest_url }}" target="_blank" rel="noopener noreferrer">Manifest ↗</a></header>
+  <section class="card" id="integrations">
+    <h3>Integrace</h3>
+    {% if request.query_params.get('integration_error') %}<p role="alert">Výsledek kontroly nelze uložit do úložiště.</p>{% endif %}
+    {% for name,title in [('chat','Fresh Chat'),('github_read','GitHub · čtení'),('github_write','GitHub · zápis')] %}
+    {% set result=integration_states[name] %}
+    <details class="fresh-detail admin-integration" {% if name=='chat' and request.query_params.get('chat_pair') %}open{% endif %}>
+      <summary><span>{{ title }}</span><span class="integration-status state-{{ result.state }}">{{ labels.get(result.state,'Neověřeno') }}</span></summary>
+      <div class="fresh-detail-body">
+        <p>{{ result.detail }}</p>
+        <p class="muted">Poslední kontrola: {{ result.checked_at or 'Dosud neprovedena' }}</p>
+        {% if name=='chat' %}
+          {% if request.query_params.get('chat_pair') == 'ok' %}<p role="status">Fresh Chat potvrdil párování. Nyní ověř spojení.</p>{% elif request.query_params.get('chat_pair') %}<p role="alert">{{ chat_pair_errors.get(request.query_params.get('chat_pair'),'Párování nebylo potvrzeno.') }}</p>{% endif %}
+          <div class="system-list"><div><span>Origin registrace</span><b>{{ chat_origin }}</b></div><div><span>Kód aplikace</span><b>{{ chat_app_code }}</b></div>
+          {% for key,label in [('enabled','Aktivace'),('app_code','Identifikátor aplikace'),('origin','HTTPS origin'),('host_secret','Servisní klíč'),('engine_key','Provozní klíč AI Engine')] %}<div><span>{{ label }}</span><b>{{ 'Nastaveno' if chat_checks.get(key) else 'Chybí / neplatné' }}</b></div>{% endfor %}</div>
+          <details class="fresh-detail"><summary>Spárovat / obnovit připojení</summary><div class="fresh-detail-body"><p>Vytvoř nový jednorázový kód přímo v <a href="https://chat.freshcrackers.cz/admin/apps" target="_blank" rel="noopener noreferrer">Fresh Chat Superadminu</a> pro uvedený origin a kód aplikace. Diagnostický MCP klíč AI Engine není párovací kód.</p>
+          <form method="post" action="/admin/fresh-chat/pair" class="form-grid"><label>Jednorázový kód<input name="pair_code" type="password" autocomplete="off" minlength="40" maxlength="128" required></label><button class="btn primary">Spárovat Fresh Chat</button></form></div></details>
+        {% else %}
+          <div class="system-list"><div><span>{{ 'GITHUB_READ_TOKEN' if name=='github_read' else 'GITHUB_PROJECTS_WRITE_TOKEN' }}</span><b>{{ 'Nastaveno' if (github_read_configured if name=='github_read' else github_write_configured) else 'Chybí' }}</b></div><div><span>Povolení vlastníci</span><b>{{ 'Nastaveno' if github_owners_configured else 'Chybí' }}</b></div>{% if name=='github_write' %}<div><span>Aktivace zápisu</span><b>{{ 'Ano' if github_write_enabled else 'Ne' }}</b></div>{% endif %}</div>
+          {% if name=='github_write' %}<p class="muted">Kontrola neprovádí změny v GitHubu. Skutečné oprávnění k zápisu potvrdí až přesun karty.</p>{% endif %}
+        {% endif %}
+        <form method="post" action="/admin/integrations/check" class="form-grid">
+          <input type="hidden" name="name" value="{{ name }}">
+          <label>Ověřit na projektu<select name="project_id" required><option value="">Vyber projekt</option>{% for p in integration_projects if name=='chat' or p.id in integration_links %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+          <button class="btn secondary">Ověřit spojení</button>
+        </form>
       </div>
-      {% endfor %}
-    </div>
-    <p class="muted" style="font-size:12px;margin-top:12px">Rozšířená kontrola produkčního serveru stále vyžaduje zabezpečený přístup správce. Zde se nezobrazují hesla ani tokeny.</p>
+    </details>
+    {% endfor %}
+    <p class="muted">Výsledek platí pro ověřený projekt a poslední kontrolu; změna klíče nebo uplynutí 24 hodin vyžaduje nové ověření.</p>
   </section>
-  <div class="two-col admin-cols">
-    <div class="card"><div class="section-title"><h3>Provoz serveru</h3><a href="{{ manifest_url }}" target="_blank">manifest.json ↗</a></div><div class="system-list"><div><span>Host</span><b>{{ system.hostname }}</b></div><div><span>Python</span><b>{{ system.python }}</b></div><div><span>DB</span><b>{{ db_driver }}</b></div><div><span>Load 1 / 5 / 15 min</span><b>{{ '%.2f'|format(system.load1) if system.load1 is not none else 'n/a' }} / {{ '%.2f'|format(system.load5) if system.load5 is not none else 'n/a' }} / {{ '%.2f'|format(system.load15) if system.load15 is not none else 'n/a' }}</b></div><div><span>Disk volný</span><b>{{ (system.disk_free/1073741824)|round(1) }} GB</b></div>{% if system.memory_total %}<div><span>RAM volná</span><b>{{ (system.memory_available/1073741824)|round(1) }} / {{ (system.memory_total/1073741824)|round(1) }} GB</b></div>{% endif %}</div></div>
-    <div class="card"><h3>Vytvořit uživatele</h3><form method="post" action="/admin/users" class="form-grid"><label>E-mail<input type="email" name="email" required></label><label>Jméno<input name="name"></label><label>Heslo<input type="password" name="password" required></label><label>Role<select name="role"><option value="user">Uživatel</option><option value="superadmin">Supersprávce</option></select></label><div><button class="btn primary">Vytvořit účet</button></div></form></div>
-  </div>
-
-  <section class="card"><h3>Fresh Chat · připojení aplikace</h3><p>Jednorázový kód ze Superadminu Fresh Chatu; použije se stávající provozní klíč Karla. Žádné ruční mapování účtů.</p>
-  {% if request.query_params.get('chat_pair') == 'ok' %}<p role="status">Fresh Chat potvrdil párování. Ověř živý kontext.</p>{% elif request.query_params.get('chat_pair') %}<p role="alert">{{ chat_pair_errors.get(request.query_params.get("chat_pair"),"Párování nebylo potvrzeno.") }}</p>{% endif %}
-  <div class="system-list">{% for key,label in [('enabled','KAREL_FRESH_CHAT_ENABLED'),('app_code','KAREL_FRESH_CHAT_APP_CODE'),('origin','APP_URL (přesný HTTPS origin)'),('host_secret','KAREL_FRESH_CHAT_SECRET'),('engine_key','FRESH_AI_ENGINE_API_KEY (provozní konektor)')] %}<div><span>{{ label }}</span><b>{{ 'OK' if chat_checks.get(key) else 'Chybí / neplatné' }}</b></div>{% endfor %}</div>
-  <form method="post" action="/admin/fresh-chat/pair" class="form-grid"><label>Jednorázový kód<input name="pair_code" type="password" autocomplete="off" minlength="40" maxlength="128" required></label><button class="btn primary">Spárovat Fresh Chat</button></form>
-  </section>
-  <section class="card"><h3>GitHub Projects · zápis</h3><p>Přesun karet vyžaduje samostatný serverový token GITHUB_PROJECTS_WRITE_TOKEN s oprávněním Projects: write a GITHUB_PROJECTS_WRITE_ENABLED=true. Čtecí token potřebuje Projects: read. Klíče nikdy nevkládej do chatu.</p></section>
-  <div class="card"><h3>Správa uživatelů</h3><div class="admin-users">{% for x in users %}<div class="admin-user"><div><b>{{ x.name or x.email }}</b><span>{{ x.email }} · od {{ x.created_at.strftime('%d.%m.%Y') if x.created_at else '—' }}</span></div><form method="post" action="/admin/users/{{ x.id }}/role"><select name="role" {% if x.email=='soufek@freshcrackers.cz' %}disabled{% endif %}><option value="user" {{ 'selected' if x.role!='superadmin' }}>Uživatel</option><option value="superadmin" {{ 'selected' if x.role=='superadmin' }}>Supersprávce</option></select>{% if x.email!='soufek@freshcrackers.cz' %}<button class="btn small">Uložit</button>{% else %}<span class="owner-badge">hlavní supersprávce</span>{% endif %}</form></div>{% endfor %}</div></div>
+  <details class="card fresh-detail"><summary>Provoz serveru · podrobnosti</summary><div class="fresh-detail-body"><div class="system-list"><div><span>Host</span><b>{{ system.hostname }}</b></div><div><span>Python</span><b>{{ system.python }}</b></div><div><span>DB</span><b>{{ db_driver }}</b></div><div><span>Load 1 / 5 / 15 min</span><b>{{ system.load1 }} / {{ system.load5 }} / {{ system.load15 }}</b></div><div><span>Disk volný</span><b>{{ (system.disk_free/1073741824)|round(1) }} GB</b></div>{% if system.memory_total %}<div><span>RAM volná</span><b>{{ (system.memory_available/1073741824)|round(1) }} / {{ (system.memory_total/1073741824)|round(1) }} GB</b></div>{% endif %}</div></div></details>
+  <details class="card fresh-detail"><summary>Zabezpečení · konfigurační kontrola</summary><div class="fresh-detail-body"><div class="system-list">{% for check in security_checks.checks %}<div><span>{{ check.label }}<small style="display:block">{{ check.detail }}</small></span><b>{{ 'V pořádku' if check.state=='ok' else 'Vyžaduje pozornost' if check.state=='warning' else 'Neověřeno' }}</b></div>{% endfor %}</div></div></details>
+  <details class="card fresh-detail"><summary>Uživatelé · {{ stats.users }}</summary><div class="fresh-detail-body">
+    <details class="fresh-detail"><summary>Vytvořit uživatele</summary><div class="fresh-detail-body"><form method="post" action="/admin/users" class="form-grid"><label>E-mail<input type="email" name="email" required></label><label>Jméno<input name="name"></label><label>Heslo<input type="password" name="password" required></label><label>Role<select name="role"><option value="user">Uživatel</option><option value="superadmin">Supersprávce</option></select></label><button class="btn primary">Vytvořit účet</button></form></div></details>
+    <div class="admin-users">{% for x in users %}<div class="admin-user"><div><b>{{ x.name or x.email }}</b><span>{{ x.email }}</span></div><form method="post" action="/admin/users/{{ x.id }}/role"><select name="role" {% if x.email=='soufek@freshcrackers.cz' %}disabled{% endif %}><option value="user" {{ 'selected' if x.role!='superadmin' }}>Uživatel</option><option value="superadmin" {{ 'selected' if x.role=='superadmin' }}>Supersprávce</option></select>{% if x.email!='soufek@freshcrackers.cz' %}<button class="btn small">Uložit</button>{% else %}<span class="owner-badge">hlavní supersprávce</span>{% endif %}</form></div>{% endfor %}</div>
+  </div></details>
+  <details class="card fresh-detail"><summary>Statistiky · {{ stats.projects }} projektů</summary><div class="fresh-detail-body admin-stats"><div><b>{{ stats.users }}</b><span>uživatelů</span></div><div><b>{{ stats.projects }}</b><span>projektů</span></div><div><b>{{ stats.messages }}</b><span>archivních zpráv</span></div><div><b>{{ stats.files }}</b><span>souborů</span></div><div><b>{{ stats.library }}</b><span>knihovna</span></div></div></details>
 </div>
 {% endblock %}
