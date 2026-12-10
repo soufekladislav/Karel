@@ -1026,6 +1026,20 @@ def edit_project(request:Request, project_id:int, name:str=Form(...), descriptio
     return RedirectResponse(f'/projects/{p.id}?view=manage&notice='+
                             quote('Název a popis projektu byly uloženy.'),303)
 
+@app.post('/projects/{project_id}/spec/field')
+def edit_project_spec_field(request:Request,project_id:int,kind:str=Form(...),value:str=Form(''),previous:str=Form(''),db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    if p.status=='archived' or kind not in PROJECT_SPEC_KINDS or kind=='project_type':raise HTTPException(403)
+    if len(value)>10000:raise HTTPException(400,"Příliš dlouhý obsah.")
+    if project_spec(db,p.id).get(kind,'')!=previous:
+        raise HTTPException(409,"Projektové pole se mezitím změnilo. Zkopíruj rozepsaný obsah a načti novou verzi.")
+    save_project_spec_value(db,p.id,kind,value)
+    p.updated_at=datetime.utcnow()
+    db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_spec_updated',detail='Upraveno pole '+kind))
+    db.commit()
+    return RedirectResponse(f'/projects/{p.id}?view=docs&notice='+quote('Lokální projektový údaj uložen.'),303)
+
 @app.post('/projects/{project_id}/spec')
 def edit_project_spec(request:Request, project_id:int, purpose:str=Form(''), project_type:str=Form(''), business_goal:str=Form(''), functional_goal:str=Form(''), project_scope:str=Form(''), project_deadline:str=Form(''), project_plan:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
@@ -1950,6 +1964,24 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
         db.rollback()
         notice+=' Místní snímek nelze aktualizovat; obnov data.'
     return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
+
+@app.post('/projects/{project_id}/github/board/select')
+def github_board_select(request:Request,project_id:int,board_id:str=Form(''),db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,manage=True)
+    if p.status=='archived':raise HTTPException(403)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id).with_for_update())
+    if not link:raise HTTPException(404)
+    snap=decode_snapshot(link.snapshot_json)
+    if snap.get('repository','').casefold()!=link.repository_full_name.casefold() or (board_id and board_id not in {b.get('id') for b in snap.get('projects_v2',[])}):
+        raise HTTPException(409,"GitHub Project není v aktuálním snímku.")
+    if board_id:snap['selected_board_id']=board_id
+    else:snap.pop('selected_board_id',None)
+    from .services.github_snapshot_codec import encode_snapshot
+    link.snapshot_json=encode_snapshot(snap)
+    link.updated_at=datetime.utcnow()
+    db.commit()
+    return RedirectResponse(f'/projects/{p.id}?view=tasks',303)
 
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
