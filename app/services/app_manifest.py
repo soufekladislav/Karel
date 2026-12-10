@@ -12,7 +12,7 @@ from ..bootstrap import bootstrap_state
 from ..config import settings
 from ..database import engine
 from ..models import User, Project, Chat, Message, Task, ProjectFile, LibraryItem, ProjectMemory, ProjectEvent
-from . import fresh_key
+from . import fresh_key, integration_health
 
 
 def build_app_manifest(db: Session, version: str) -> dict:
@@ -43,13 +43,14 @@ def build_app_manifest(db: Session, version: str) -> dict:
     ]
     errors = [x for x in recent_ops if any(k in str(x['type']).lower() for k in ['error','failed','failure'])][:15]
     state = bootstrap_state()
+    integrations=integration_health.summary()
     payload = {
         'schema': 'karel.manifest.v2',
         'app': {'name': 'Karel', 'version': version, 'role': 'virtual_project_specialist', 'status': 'alpha'},
         'purpose': 'Řízení projektového kontextu, komunikace, úkolů, výstupů a postupně automatizovaného vývoje.',
         'capabilities': {
-            'project_dashboard': 'active', 'project_chat': 'active', 'chat_archive': 'active', 'chat_delete': 'active',
-            'brain_configuration': 'active', 'project_workflow_profiles': 'active', 'hybrid_orchestrator': 'active', 'tool_layer': 'active', 'chat_history_search': 'active', 'account_history_search': 'active', 'deterministic_reads': 'active', 'project_action_engine': 'active', 'project_write_confirmation': 'active', 'single_confirmation_execution': 'active', 'single_approval_button': 'active', 'semantic_field_routing': 'active', 'approval_result_link': 'active', 'proposal_supersede_on_discussion': 'active', 'authoritative_task_read': 'active', 'project_save_proposals': 'active', 'library_write_actions': 'active', 'chat_activity_loader': 'active',
+            'project_dashboard': 'active', 'project_chat': 'central_fresh_chat', 'chat_archive': 'active', 'chat_delete': 'active',
+            'brain_configuration': 'retired', 'project_workflow_profiles': 'active', 'hybrid_orchestrator': 'retired', 'tool_layer': 'legacy', 'chat_history_search': 'active', 'account_history_search': 'active', 'deterministic_reads': 'active', 'project_action_engine': 'active', 'project_write_confirmation': 'active', 'single_confirmation_execution': 'active', 'single_approval_button': 'active', 'semantic_field_routing': 'active', 'approval_result_link': 'active', 'proposal_supersede_on_discussion': 'active', 'authoritative_task_read': 'active', 'project_save_proposals': 'active', 'library_write_actions': 'active', 'chat_activity_loader': 'active',
             'project_archive': 'active', 'project_map': 'active', 'task_management': 'active', 'project_history': 'active',
             'attachment_content_extraction': 'active', 'zip_source_inspection': 'active', 'project_files': 'active', 'manifest_analysis': 'active', 'manifest_hash': 'active', 'account_library': 'active',
             'context_retrieval': 'active', 'source_priority': 'active', 'implicit_manifest_refresh': 'active', 'url_source_resolver': 'active', 'cross_project_reuse': 'testing',
@@ -60,8 +61,8 @@ def build_app_manifest(db: Session, version: str) -> dict:
             'legacy_superadmin_project_access': 'active',
             'existing_project_type_switch': 'active',
             'github_private_admin_readonly_sync': 'available' if (settings.github_allowed_owners and settings.github_read_token) else 'requires_configuration',
-            'github_projects_v2': 'limited_readonly', 'github_delta_sync': 'planned',
-            'github_write_actions': 'planned',
+            'github_projects_v2': 'status_read_write', 'github_delta_sync': 'planned',
+            'github_write_actions': 'status_move_only',
             'fresh_core_readonly_manual_sync': 'available',
             'fresh_core_readonly_inventory_diff': 'available',
             'fresh_core_static_batch_manifest': 'available',
@@ -91,7 +92,7 @@ def build_app_manifest(db: Session, version: str) -> dict:
             'direct_sql_for_ai': False,
         },
         'action_engine': {
-            'enabled': True,
+            'enabled': False,
             'approval_ui': 'single_button',
             'confirmation_policy': 'one_approval_per_current_proposal',
             'discussion_supersedes_pending': True,
@@ -109,7 +110,8 @@ def build_app_manifest(db: Session, version: str) -> dict:
             'python': platform.python_version(),
         },
         'data': {**counts, 'project_file_bytes': int(file_bytes)},
-        'operations': {'recent': recent_ops, 'recent_errors': errors},
+        'integrations': integrations,
+        'operations': {'recent': recent_ops, 'recent_errors': errors, 'integration_errors': {k:v for k,v in integrations.items() if v['state']=='failed'}},
         'storage_policy': {
             'project_files': 'metadata + referenced files',
             'source_code': 'external repository/workspace planned',
