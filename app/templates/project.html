@@ -8,7 +8,7 @@
     {% if notice %}<div class="project-alert ok">{{ notice }}{% if notice_url %} <a class="result-link" href="{{ notice_url }}">{{ notice_label }} →</a>{% endif %}</div>{% endif %}
     {% if error %}<div class="project-alert error">{{ error }}</div>{% endif %}
 
-    {% if view in ['development','tasks','testing','releases','outputs','history','files','components'] %}
+    {% if project_mode != 'github' and view in ['development','tasks','testing','releases','outputs','history','files','components'] %}
     <nav class="karel-workspace-tabs" aria-label="Části projektové pipeline">
       <a href="/projects/{{ project.id }}?view=development" class="{% if view=='development' %}active{% endif %}">Přehled</a>
       <a href="/projects/{{ project.id }}?view=tasks" class="{% if view=='tasks' %}active{% endif %}">Úkoly</a>
@@ -19,91 +19,17 @@
     </nav>
     {% endif %}
 
-    {% if view == 'chat' %}
-    <div class="chat-workspace">
-      <header class="workspace-head">
-        <div class="workspace-karel"><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel"><div><div class="eyebrow">Karel · projektový chat</div><div class="title-with-edit"><h2>{{ active_chat.title }}</h2>{% if can_edit %}<button class="pencil-btn" onclick="openEdit('chat-title-edit')" title="Přejmenovat chat">✎</button>{% endif %}</div></div></div>
-        <div class="workspace-actions">{% if can_edit %}<a class="btn secondary small" href="/projects/{{ project.id }}?view=manage">Spravovat projekt</a>{% endif %}<span class="source-health"><i class="dot"></i><span id="engineBadge">Fresh AI Engine</span></span>{% if can_edit %}<button class="btn primary small" type="button" onclick="toggle('new-chat-inline');document.querySelector('#new-chat-inline input')?.focus()">+ Nový chat</button>{% endif %}</div>
-      </header>
-      {% if can_edit %}<div id="chat-title-edit" class="inline-edit chat-title-edit"><form method="post" action="/projects/{{ project.id }}/chats/{{ active_chat.id }}/rename"><input name="title" value="{{ active_chat.title }}" required><button class="btn primary small">Uložit</button></form></div>{% endif %}{% if can_edit %}<div id="new-chat-inline" class="inline-edit chat-title-edit"><form method="post" action="/projects/{{ project.id }}/chats"><input name="title" required placeholder="Název nového chatu"><button class="btn primary small">Vytvořit</button></form></div>{% endif %}
-
-      <details class="chat-history"><summary>Historie chatů <span>{{ chats|length }} aktivních · {{ archived_chats|length }} archivovaných</span></summary><div class="chat-switcher-grid">
-        <div><h3>Aktivní chaty</h3>{% for c in chats %}<div class="chat-row {% if c.id==active_chat.id %}current{% endif %}"><a href="/projects/{{ project.id }}?view=chat&chat_id={{ c.id }}">{{ c.title }}</a>{% if can_edit and chats|length > 1 %}<form method="post" action="/projects/{{ project.id }}/chats/{{ c.id }}/archive"><input type="hidden" name="archived" value="1"><button class="link-btn">Archivovat</button></form>{% endif %}</div>{% endfor %}</div>
-        <div><h3>Archiv chatů</h3>{% for c in archived_chats %}<div class="chat-row"><span>{{ c.title }}</span>{% if can_edit %}<div class="row-actions"><form method="post" action="/projects/{{ project.id }}/chats/{{ c.id }}/archive"><input type="hidden" name="archived" value="0"><button class="icon-action mini" title="Obnovit chat">↺</button></form><form method="post" action="/projects/{{ project.id }}/chats/{{ c.id }}/delete" onsubmit="return confirm('Opravdu trvale smazat archivovaný chat?')"><button class="icon-action mini danger" title="Smazat chat">⌫</button></form></div>{% endif %}</div>{% else %}<div class="empty-note">Archiv je prázdný.</div>{% endfor %}</div>
-        {% if can_edit and not fresh_chat_pilot %}<form class="new-chat-form" method="post" action="/projects/{{ project.id }}/chats"><label>Nový chat<input name="title" required placeholder="Např. UX skelet"></label><button class="btn primary small">Vytvořit</button></form>{% endif %}
-      </div></details>
-
-      {% if fresh_chat_pilot %}<div class="empty-note">Historie původního chatu. Nové dotazy zadávej ve Fresh Chatu; dřívější návrhy lze nadále schválit.</div>{% else %}<div class="chat-quickprompts"><button type="button" onclick="fillPrompt('Shrň aktuální stav projektu a nejbližší kroky.')">Stav projektu</button><button type="button" onclick="fillPrompt('Jaké úkoly jsou otevřené a které mají prioritu?')">Otevřené úkoly</button><button type="button" onclick="fillPrompt('Co víme z dokumentace a jaké informace ještě chybí?')">Dokumentace</button><button type="button" onclick="fillPrompt('Proveď analýzu dosavadního zadání projektu. Rozděl známé a chybějící informace, zkontroluj duplicity vůči existující projektové mapě a polož mi jednu nejdůležitější otázku, než budeš cokoli ukládat.')">Rozpracovat zadání</button></div>{% endif %}
-      <div class="messages" id="messages">
-        {% for m in messages %}<div class="message {{ m.role }}"><div class="avatar">{% if m.role=='assistant' %}<img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel">{% else %}{{ (user.name or user.email)[:1]|upper }}{% endif %}</div><div class="bubble {% if m.content.startswith('[[ENGINE_UNAVAILABLE]]') %}engine-error-bubble{% endif %}"><div class="who">{% if m.role=='assistant' %}Karel{% else %}Ty{% endif %}</div>{% if m.content.startswith('[[ENGINE_UNAVAILABLE]]') %}<div class="text">AI služba je dočasně nedostupná. Tvoje zpráva je uložená a nemusíš ji psát znovu.</div>{% if can_edit and not fresh_chat_pilot %}<form class="retry-form" method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/retry"><button class="btn secondary small" type="submit">↻ Zkusit znovu</button></form>{% endif %}{% else %}<div class="text md-view">{{ m.content|message_md|safe }}</div>{% endif %}{% for f in file_map.get(m.id,[]) %}<a class="attachment" href="/files/{{ f.id }}">📎 {{ f.name }}</a>{% endfor %}</div></div>
-        {% else %}<div class="welcome compact-welcome"><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel">
-          {% if fresh_chat_pilot %}<h2>Původní konverzace</h2><p>V tomto chatu ještě nejsou zprávy. Nový rozhovor otevři přes Fresh Chat.</p>
-          {% elif project_mode == 'wordpress' %}
-          <h2>Ahoj! Postaráme se o tvůj WordPress.</h2>
-          <p>Řekni, co tě na webu trápí nebo co chceš změnit. Pro bezpečné načítání dat ti pomohu nainstalovat Fresh Core.</p>
-          <div class="karel-starter-options" role="group" aria-label="Jak začít se správou webu">
-            <a class="btn secondary" href="/projects/{{ project.id }}?view=website">Jak nainstalovat Fresh Core</a>
-            <button type="button" onclick="fillPrompt('Chci připravit zadání mého WordPress webu. Zeptej se na cíl webu a problém, který potřebuji vyřešit. Plugin Fresh Core ještě nemáme v Karlovi ověřeně propojený; nepředstírej kontrolu webu ani zápis.')">Co mám na webu zlepšit?</button>
-          </div>
-          {% elif project_mode == 'github' %}
-          <h2>Ahoj! Pomůžu ti řídit vývoj.</h2>
-          <p>Nemusíš mi přepisovat celý GitHub. Začneme připojením repozitáře a potom společně rozhodneme, co je potřeba udělat.</p>
-          <div class="karel-starter-options" role="group" aria-label="Jak začít s GitHubem">
-            <a class="btn secondary" href="/projects/{{ project.id }}/github">Otevřít propojení GitHubu</a>
-            <button type="button" onclick="fillPrompt('Chci řídit vývoj této aplikace. Nejprve zkontroluj, jaké skutečně synchronizované informace máme z GitHubu. Pokud chybí, naveď mě k připojení. Pak navrhni jeden první úkol bez neodsouhlasených změn.')">Pomoz mi s prvním úkolem</button>
-          </div>
-          {% else %}
-          <h2>Ahoj, jsem Karel.</h2>
-          <p>Nemusíš vyplňovat složitý formulář. Řekni mi, co chceš vyřešit, a společně připravíme první krok.</p>
-          <div class="karel-starter-options" role="group" aria-label="S čím začít">
-            <button type="button" onclick="fillPrompt('Chci zorganizovat práci na tomto projektu. Zjisti, co máme uložené, a ptej se postupně na nejdůležitější chybějící informace.')">Připravit zadání</button>
-            <button type="button" onclick="fillPrompt('Chci vyjasnit obchodní cíl a termíny tohoto projektu. Navrhni mi konkrétní další krok ke schválení.')">Naplánovat postup</button>
-          </div>
-          {% endif %}
-          <small>Zatím připravujeme zadání a návrhy. Externí změny provedeme až po dokončení propojení a tvém schválení.</small>
-        </div>{% endfor %}
-        {% if proposals %}
-        {% set choice = pending_action_data.get(proposals[0].id,{}) if proposals|length == 1 else {} %}
-        <article class="proposal-card inline-proposal simple-approval">
-          <div class="proposal-copy">
-            {% if choice.get('type') == 'choose_project_map_field' %}
-              <div class="proposal-title">Kam to mám uložit?</div>
-              <div class="field-choice-actions">
-              {% set labels = {'short_description':'Popis projektu','purpose':'Účel','business_goal':'Obchodní cíl','functional_goal':'Hlavní funkce / zadání','project_scope':'Rozsah','project_plan':'Plán projektu'} %}
-              {% for field in choice.get('payload',{}).get('candidates',[]) %}
-                <form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/actions/{{ proposals[0].id }}/choose-field"><input type="hidden" name="field" value="{{ field }}"><button class="choice-btn">{{ labels.get(field,field) }}</button></form>
-              {% endfor %}
-              </div>
-              <small>Vyber jednu část. Pak uvidíš konkrétní návrh ke schválení.</small>
-            {% else %}
-              <div class="proposal-title">{% if proposals|length > 1 %}Připravil jsem {{ proposals|length }} související změny.{% else %}{{ proposals[0].title }}{% endif %}</div>
-              <details class="action-preview"><summary>Zobrazit změny</summary>{% for proposal in proposals %}{% set action = pending_action_data.get(proposal.id,{}) %}<div class="action-preview-item"><pre>{{ action.get('payload',{}) | tojson(indent=2) }}</pre></div>{% endfor %}</details>
-              <form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/actions/approve"><button class="approval-button">Schválit</button></form>
-            {% endif %}
-          </div>
-        </article>
-        {% endif %}
-        {% if can_edit and can_continue and not fresh_chat_pilot %}
-        <div class="chat-continuation">
-          <form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/continue">
-            <button class="btn secondary small" type="submit">↳ Pokračovat v odpovědi</button>
-          </form>
-          {% if reply_may_be_truncated %}<span>Odpověď pravděpodobně skončila uprostřed textu. Karel naváže bez opakování.</span>{% else %}<span>Pokračovat v tématu bez nového zadání.</span>{% endif %}
-        </div>
-        {% endif %}
-        <div id="bottom"></div>
-      </div>
-      <div id="chat-loader" class="chat-loader" hidden><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel"><div><b>Karel pracuje…</b><span id="chat-loader-text">Ukládám zprávu</span><div class="loader-line"><i></i></div></div></div>{% if can_edit and not fresh_chat_pilot %}<form class="composer" id="chatComposer" method="post" enctype="multipart/form-data" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/send"><textarea name="message" rows="3" placeholder="Napiš Karlovi…"></textarea><div class="composer-bar"><label class="attach-btn">📎 Přiložit<input type="file" name="attachments" multiple hidden></label><span class="hint">JSON, log, screenshot, ZIP, dokument…</span><button class="btn primary" id="sendButton">Odeslat</button></div></form>{% elif fresh_chat_pilot %}<div class="composer read-only">Původní chat je zachovaný pro historii. Nový rozhovor vede Fresh Chat.</div>{% else %}<div class="composer read-only">Projekt máš pouze pro čtení.</div>{% endif %}
+    {% if project_mode == 'github' and view in ['development','docs','tasks','testing','releases'] %}
+    {% include '_github_workspace.html' %}
+    {% elif view == 'chat' %}
+    <div class="content-view fresh-clean"><header class="view-head"><div><h2>Archiv komunikace</h2><p>Nové rozhovory probíhají pouze ve Fresh Chatu.</p></div></header>
+    <button class="btn primary small" type="button" onclick="fillPrompt('')">Otevřít Fresh Chat</button>
+    <details class="fresh-detail"><summary>Historické konverzace</summary>{% for c in chats + archived_chats %}<p><a href="/projects/{{ project.id }}?view=chat&chat_id={{ c.id }}">{{ c.title }}</a></p>{% endfor %}</details>
+    {% for m in messages %}<details class="fresh-detail"><summary>{{ m.role }} · {{ m.created_at }}</summary><div class="fresh-detail-body preline">{{ m.content }}</div></details>{% else %}<p>Bez historických zpráv.</p>{% endfor %}
+    {% if proposals %}<details class="fresh-detail" open><summary>Dřívější návrhy ke schválení</summary>{% for proposal in proposals %}<p>{{ proposal.title }}</p><pre>{{ pending_action_data.get(proposal.id,{}).get('payload',{})|tojson(indent=2) }}</pre><form method="post" action="/projects/{{ project.id }}/actions/{{ proposal.id }}/dismiss"><button class="btn secondary small">Zamítnout</button></form>{% endfor %}{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/actions/approve"><button class="btn primary small">Schválit dřívější návrhy</button></form>{% endif %}</details>{% endif %}
     </div>
-    <aside class="karel-context-panel" aria-label="Pracovní panel projektu">
-      <div class="context-panel-head"><strong>Pracovní panel</strong><small>Souvislosti k aktuálnímu projektu</small></div>
-      <details class="context-card" open><summary><span>STAV PROJEKTU</span><b>Detail ›</b></summary><div class="context-card-body"><strong>{{ project.name }}</strong><p>{{ project_goal_preview }}</p><div class="context-metrics"><div><b>{{ task_counts.todo + task_counts.working + task_counts.testing }}</b><span>Otevřené</span></div><div><b>{{ task_counts.testing }}</b><span>Testování</span></div></div><a href="/projects/{{ project.id }}?view=development">Otevřít projektovou mapu →</a></div></details>
-      <details class="context-card"><summary><span>DOKUMENTACE</span><b>Otevřít ›</b></summary><div class="context-card-body"><div class="context-metrics"><div><b>{{ document_memories|length }}</b><span>Záznamy</span></div><div><b>{{ manifests|length }}</b><span>Manifesty</span></div></div><p>Projektová paměť a uložené manifesty.</p><a href="/projects/{{ project.id }}?view=docs">Projektová dokumentace →</a></div></details>
-      <details class="context-card"><summary><span>ÚKOLY</span><b>Otevřít ›</b></summary><div class="context-card-body"><div class="context-metrics"><div><b>{{ task_counts.working }}</b><span>Ve vývoji</span></div><div><b>{{ task_counts.done }}</b><span>Dokončeno</span></div></div><a href="/projects/{{ project.id }}?view=tasks">Přejít na úkoly →</a></div></details>
-      <details class="context-card"><summary><span>ZDROJE A SOUBORY</span><b>Otevřít ›</b></summary><div class="context-card-body"><strong>{{ files|length }} evidovaných souborů</strong><p>Podklady a přílohy projektu. Automatická analýza ZIP zatím není dostupná.</p><a href="/projects/{{ project.id }}?view=files">Zobrazit soubory →</a></div></details>
-      <details class="context-card"><summary><span>RELEASE</span><em>Ve vývoji</em></summary><div class="context-card-body"><p>Výstupní ZIPy nejsou automaticky ověřené release.</p><a href="/projects/{{ project.id }}?view=releases">Přehled release →</a></div></details>
-    </aside>
-
+    {% elif view == 'tasks' %}
+    <div class="content-view fresh-clean"><h2>Úkoly</h2>{% for key,label,items in task_groups %}<details class="fresh-detail" open><summary>{{ label }} · {{ items|length }}</summary>{% for task in items %}<p>{{ task.title }}{% if can_edit %}<form method="post" action="/tasks/{{ task.id }}/status"><select name="status">{% for k,v in status_labels.items() %}<option value="{{ k }}" {% if task.status==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select><button class="btn secondary small">Uložit</button></form>{% endif %}</p>{% endfor %}</details>{% endfor %}</div>
     {% elif view == 'github' %}
     <div class="content-view fresh-clean">
       <header class="view-head"><div><div class="eyebrow">Projektové zdroje</div><h2>GitHub</h2><p>GitHub má vlastní aktuální obrazovku se stavem připojení a posledním snímkem dat.</p></div></header>
