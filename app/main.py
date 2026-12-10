@@ -2136,10 +2136,12 @@ def feedback_read(app_code:str,request:Request,after_id:int=0,limit:int=100,user
     return feedback_service.page(db,app_code,user_id,max(after_id,0),max(1,min(limit,100)))
 
 @app.get('/feedback',response_class=HTMLResponse)
-def feedback_page(request:Request,after_id:int=0,db:Session=Depends(get_db)):
+def feedback_page(request:Request,before_id:int=0,app_code:str='',status:str='',db:Session=Depends(get_db)):
     u=require_user(request,db); admin=is_superadmin(u)
-    result=feedback_service.page(db,None if admin else 'karel',None if admin else str(u.id),max(0,after_id))
-    return templates.TemplateResponse('feedback.html',ctx(request,u,admin=admin,rows=result['records'],has_more=result['has_more'],next_after_id=result['next_after_id'],feedback_csrf=request.session.setdefault('feedback_csrf',secrets.token_urlsafe(32))))
+    if app_code and app_code not in feedback_service.APPS: raise HTTPException(400)
+    if status and status not in feedback_service.STATUSES: raise HTTPException(400)
+    result=feedback_service.inbox(db,(app_code or None) if admin else 'karel',None if admin else str(u.id),status,max(0,before_id))
+    return templates.TemplateResponse('feedback.html',ctx(request,u,admin=admin,rows=result['records'],has_more=result['has_more'],next_url='/feedback?'+urlencode({'before_id':result['next_before_id'],'app_code':app_code,'status':status}),apps=sorted(feedback_service.APPS),selected_app=app_code,selected_status=status,feedback_csrf=request.session.setdefault('feedback_csrf',secrets.token_urlsafe(32))))
 
 @app.post('/feedback/submit')
 def feedback_submit(request:Request,body:dict,db:Session=Depends(get_db)):
