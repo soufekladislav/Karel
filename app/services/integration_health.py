@@ -119,9 +119,9 @@ def github_probe(name,link):
             if name=="github_write":
                 if scopes and "project" not in scopes:
                     return "failed","Classic token nemá oprávnění project (zápis)."
-                return "partial",("Čtení boardu a scope project potvrzeny. " if "project" in scopes else
-                                  "Čtení boardu potvrzeno; zápisový scope nelze z hlavičky ověřit. ")+
-                                  "Skutečný zápis ověří až přesun karty."
+                return "partial", (("Čtení boardu a scope project potvrzeny. " if "project" in scopes else
+                                  "Čtení boardu potvrzeno; zápisový scope nelze z hlavičky ověřit. ")
+                                  + "Skutečný zápis ověří až přesun karty.")
             return "verified","Čtení Issues a konkrétního GitHub Projectu ověřeno."
     except (httpx.RequestError,ValueError,TypeError,AttributeError):
         return "failed","GitHub API není dostupné nebo vrátilo neplatnou odpověď."
