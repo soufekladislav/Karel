@@ -12,14 +12,19 @@
 </div>
 <link rel="stylesheet" href="/static/library/fresh-feedback/v1/feedback.css">
 <script defer src="/static/library/fresh-feedback/v1/feedback.js"></script>
+<form method="get" action="/feedback" class="card" style="margin-top:12px">
+{% if admin %}<label>Aplikace<select name="app_code"><option value="">Všechny aplikace</option>{% for code in apps %}<option value="{{ code }}" {% if code==selected_app %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>{% endif %}
+<label>Stav<select name="status"><option value="">Všechny</option><option value="new" {% if selected_status=='new' %}selected{% endif %}>Nové</option><option value="resolved" {% if selected_status=='resolved' %}selected{% endif %}>Vyřešené</option></select></label>
+<button class="btn secondary" type="submit">Filtrovat / obnovit</button> <a href="/feedback">Zrušit filtr</a>
+</form>
 {% for row in rows %}
 <article class="card" style="margin-top:12px">
 <strong>{{ row.app_code }} · {{ {'bug':'Chyba','idea':'Nápad','other':'Ostatní'}[row.category] }} · {{ 'Nové' if row.status=='new' else 'Vyřešeno' }}</strong>
-<p class="muted">{{ row.display_name or row.user_id }} · {{ row.created_at }} UTC</p>
+<p class="muted">{{ row.display_name or "Uživatel" }} (ID {{ row.user_id }}) · {{ row.created_at }} UTC</p>
 <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.message }}</p>
 {% if admin %}<form method="post" action="/feedback/{{ row.id }}/status"><input type="hidden" name="csrf" value="{{ feedback_csrf }}"><button class="btn secondary" name="status" value="{{ 'resolved' if row.status=='new' else 'new' }}">{{ 'Označit za vyřešené' if row.status=='new' else 'Znovu otevřít' }}</button></form>{% endif %}
 </article>
 {% else %}<p>Zatím žádné podněty.</p>{% endfor %}
-{% if has_more %}<a class="btn secondary" href="/feedback?after_id={{ next_after_id }}">Další záznamy</a>{% endif %}
+{% if has_more %}<a class="btn secondary" href="{{ next_url }}">Další záznamy</a>{% endif %}
 </section>
 {% endblock %}
