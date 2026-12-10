@@ -7,7 +7,9 @@
     {% if notice %}<div class="project-alert ok">{{ notice }}{% if notice_url %} <a class="result-link" href="{{ notice_url }}">{{ notice_label }} →</a>{% endif %}</div>{% endif %}
     {% if error %}<div class="project-alert error">{{ error }}</div>{% endif %}
 
-    {% if project_mode == 'github' and view in ['development','docs','tasks','testing','releases'] %}
+    {% if view == 'staging' %}
+    {% include '_staging_preview.html' %}
+    {% elif project_mode == 'github' and view in ['development','docs','tasks','testing','releases'] %}
     {% include '_github_workspace.html' %}
     {% elif view == 'chat' %}
     <div class="content-view fresh-clean"><header class="view-head"><div><h2>Archiv komunikace</h2><p>Nové rozhovory probíhají pouze ve Fresh Chatu.</p></div></header>
