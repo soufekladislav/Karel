@@ -266,6 +266,8 @@ def ctx(request, user=None, **extra):
             'status_labels': STATUS_LABELS, 'sidebar_projects': sidebar_projects,
             'navigation_project':nav_project,'navigation_project_mode':nav_mode,
             'fresh_chat_pilot': fresh_chat_host.enabled(user),
+            'fresh_chat_activation_error': fresh_chat_host.activation_error(user),
+            'fresh_chat_admin': bool(user and is_superadmin(user)),
             'fresh_chat_app_code': settings.fresh_chat_app_code, **extra}
 
 
