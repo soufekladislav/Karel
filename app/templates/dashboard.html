@@ -140,7 +140,7 @@
         </div>
         {% endif %}
         <div class="karel-project-meta" aria-label="Stav úkolů">
-          <span><b>{{ item.open }}</b> otevřených úkolů</span>
+          <span><b>{{ item.open if item.project_mode != "github" or item.github_data_available else "—" }}</b> otevřených úkolů</span>
           {% if item.counts.waiting_user %}<span class="is-attention"><b>{{ item.counts.waiting_user }}</b> čeká na tebe</span>{% endif %}
           {% if item.counts.failed %}<span class="is-attention"><b>{{ item.counts.failed }}</b> chyba</span>{% endif %}
           {% if item.counts.testing %}<span><b>{{ item.counts.testing }}</b> v testování</span>{% endif %}
@@ -151,7 +151,7 @@
         </div>
         <details class="fresh-detail"><summary>Další možnosti projektu</summary><div class="karel-project-card-footer">
           <a class="btn secondary small" href="/projects/{{ p.id }}?view=development">Přehled projektu</a>
-          <a class="karel-text-link" href="/projects/{{ p.id }}?view=chat">Chat s Karlem</a>
+          <a class="karel-text-link" href="/projects/{{ p.id }}?view=chat">Archiv komunikace</a>
           {% if item.can_edit %}
           <a class="karel-text-link karel-manage-card-link" href="/projects/{{ p.id }}?view=manage">Spravovat projekt →</a>
           {% endif %}
