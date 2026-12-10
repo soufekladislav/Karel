@@ -83,11 +83,24 @@ def audit(db, version, now=None):
         findings.add("database_unavailable")
     integr={}
     for name,evidence in integration_health.summary().items():
-        integr[name]={"state":evidence["state"],"checked_at":evidence["checked_at"]}
+        # Only known machine categories cross the diagnostic boundary.
+        # Full operational detail remains in the local admin console.
+        detail=evidence.get("detail","")
+        error_code=None
+        if evidence["state"]=="failed":
+            if name=="chat":
+                error_code=next((k for k,v in fresh_chat_host.PAIR_ERRORS.items() if detail==v),"chat_session_failed")
+            elif "HTTP " in detail:
+                error_code="github_http_rejected"
+            elif "oprávnění" in detail or "přístup" in detail:
+                error_code="github_permission"
+            else:
+                error_code="github_probe_failed"
+        integr[name]={"state":evidence["state"],"checked_at":evidence["checked_at"],"error_code":error_code}
         if evidence["state"]!="verified":findings.add(name+"_not_verified")
     # Database and integration observations are not end-to-end feature tests.
     return {"schema":SCHEMA,"app":"karel","version":version,"generated_at":now.isoformat(),
-            "state":"attention" if findings else "ok","database":database,"database_schema":schema,
+            "state":"attention" if findings else "ok","environment":"production" if settings.app_url=="https://ai-coder.freshcrackers.cz" and settings.environment=="production" else "development","database":database,"database_schema":schema,
             "capabilities":dict(CAPABILITIES),"integrations":integr,"github":counts,
             "findings":sorted(findings),"repair_policy":"proposal_only"}
 
