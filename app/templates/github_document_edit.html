@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container fresh-clean">
+<header class="view-head"><div><h1>Upravit dokument projektu</h1><p>{{ project.name }} · {{ doc.path }}</p></div><a class="btn secondary" href="/projects/{{ project.id }}?view=docs">Zpět</a></header>
+{% if editor_error %}<p role="alert" class="project-alert error">{{ editor_error }} Rozepsaný obsah zůstal ve formuláři.</p>{% endif %}
+<section class="card"><form class="form-grid" method="post" action="/projects/{{ project.id }}/github/document/edit">
+<input type="hidden" name="path" value="{{ doc.path }}"><input type="hidden" name="sha" value="{{ doc.sha }}"><input type="hidden" name="head" value="{{ doc.head }}">
+<label>Úplný obsah dokumentu (Markdown)<textarea name="body" rows="24">{{ doc.body }}</textarea></label>
+<p class="muted">Změna vytvoří samostatnou větev a pull request. Nezmění produkci ani výchozí větev před schválením.</p>
+<div class="fresh-card-heading"><button class="btn primary" type="submit">Uložit návrh na GitHub</button><a class="btn secondary" href="/projects/{{ project.id }}?view=docs">Zrušit</a>{% if editor_error %}<a href="/projects/{{ project.id }}/github/document/edit?path={{ doc.path|urlencode }}" target="_blank" rel="noopener noreferrer">Otevřít aktuální dokument ↗</a>{% endif %}</div>
+</form></section></div>
+{% endblock %}
