@@ -42,7 +42,8 @@ from .services import fresh_key, fresh_chat_host
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
-from .services.github_workspace import workspace as github_workspace
+from .services.github_workspace import workspace as github_workspace, LANES as GITHUB_LANES
+from .services.github_board_write import move_issue
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
 from .services.workflow import get_stages, alerts as workflow_alerts, STATUSES as STAGE_STATUSES
@@ -542,6 +543,8 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
             return templates.TemplateResponse('project.html',ctx(request,u,
                 project=p,view=view,project_mode=mode,project_spec=spec,
                 gh_workspace=github_workspace(link),can_edit=can_edit_project(db,u,p),
+                github_can_move=github_board_write_allowed(u,p,link),
+                github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
                 notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
                 notice_url='',notice_label='Otevřít'))
@@ -1636,6 +1639,87 @@ def github_project_page(request: Request, project_id: int, chat_id: int | None =
         notice=request.query_params.get('notice', '')[:300],
         error=request.query_params.get('error', '')[:300],
     ))
+
+
+def github_board_write_allowed(user, project, link):
+    # The server-wide PAT must never be delegated to unrelated tenants.
+    if not (is_superadmin(user) and project.status!='archived' and link and
+            settings.github_projects_write_enabled and settings.github_projects_write_token):
+        return False
+    try:
+        validate_repository(link.repository_full_name, settings.github_allowed_owners)
+        return True
+    except GitHubSyncError:
+        return False
+
+
+@app.post('/projects/{project_id}/github/board/move')
+def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_board_write_allowed(u,p,link):
+        return JSONResponse({"ok":False,"error":"Zápis do GitHub Projects není povolen."},status_code=403)
+    number=body.get("number")
+    lane=body.get("lane")
+    if type(number) is not int or number<=0 or not isinstance(lane,str) or lane not in dict(GITHUB_LANES):
+        return JSONResponse({"ok":False,"error":"Neplatné Issue nebo cílový stav."},status_code=400)
+    snap=decode_snapshot(link.snapshot_json)
+    repo=link.repository_full_name
+    if str(snap.get("repository") or "").casefold()!=repo.casefold() or not any(i.get("number")==number for i in snap.get("issues",[])):
+        return JSONResponse({"ok":False,"error":"Issue není v ověřeném snímku projektu."},status_code=409)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            changed=move_issue(reader,snap,repo,number,lane)
+    except GitHubSyncError as exc:
+        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
+    # The mutation was read back from GitHub. Update only that cached field;
+    # do not change the timestamp of the last full synchronization.
+    try:
+        from .services.github_snapshot_codec import encode_snapshot
+        for board in snap.get("projects_v2",[]):
+            if board.get("id")==changed["board_id"]:
+                for item in board.get("items",[]):
+                    if item.get("id")==changed["item_id"]:
+                        item.setdefault("fields",{})[changed["field"]]=changed["status"]
+        link.snapshot_json=encode_snapshot(snap)
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_project_status_changed",
+                            detail=f"Issue #{number}: {changed['status']}"))
+        db.commit()
+    except Exception:
+        db.rollback()
+        return JSONResponse({"ok":True,"refresh_required":True,"status":changed["status"],
+                             "message":"GitHub změnu potvrdil, místní snímek nelze uložit. Obnov data."})
+    return JSONResponse({"ok":True,"status":changed["status"]})
+
+
+@app.post('/projects/{project_id}/github/board/refresh')
+def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,manage=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not link or p.status=='archived':
+        return JSONResponse({"ok":False,"error":"Projekt není připojen nebo je archivovaný."},status_code=409)
+    now=datetime.utcnow()
+    # Protect API quota; visible board polling is at most once per 5 minutes.
+    if link.last_synced_at and (now-link.last_synced_at).total_seconds()<300 and body.get("force") is not True:
+        return JSONResponse({"ok":True,"refreshed":False})
+    if body.get("force") is True and link.updated_at and (now-link.updated_at).total_seconds()<15:
+        return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
+    private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
+    repo=link.repository_full_name
+    try:
+        allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
+        with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
+            snap=reader.snapshot(repo,allowed)
+        if snap.get("private") and not private_mode:
+            raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
+        upsert_snapshot(db,p.id,u.id,snap)
+        return JSONResponse({"ok":True,"refreshed":True})
+    except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
+        db.rollback()
+        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
 
 
 @app.post('/projects/{project_id}/github/sync')
