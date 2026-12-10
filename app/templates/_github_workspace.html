@@ -5,22 +5,37 @@
   {% else %}<div class="dev-source"><span>GitHub · {{ gh_workspace.fetched_at or 'čas snímku neuveden' }}{% if gh_workspace.error %} · poslední synchronizace selhala{% endif %}{% if gh_workspace.partial %} · neúplný seznam{% endif %}</span><a href="/projects/{{ project.id }}/github">Obnovit data →</a></div>{% endif %}
   {% if view == 'development' %}
     <div class="dev-kpis">
-      <a href="/projects/{{ project.id }}?view=tasks"><small>Otevřené Issues</small><strong>{{ gh_workspace.open_count if gh_workspace.available else '—' }}</strong></a>
-      <a href="/projects/{{ project.id }}?view=tasks"><small>K testování</small><strong>{{ gh_workspace.testing_count if gh_workspace.available else '—' }}</strong></a>
-      <a href="/projects/{{ project.id }}/github"><small>Otevřené PR</small><strong>{{ gh_workspace.open_prs if gh_workspace.available else '—' }}</strong></a>
-      <a href="/projects/{{ project.id }}?view=testing"><small>Produkční verze</small><strong>Neověřeno</strong></a>
-      <a href="/projects/{{ project.id }}?view=testing"><small>Staging</small><strong>Neověřeno</strong></a>
-      <a href="/projects/{{ project.id }}?view=testing"><small>Poslední GitHub vydání</small><strong>{{ gh_workspace.releases[0].tag_name if gh_workspace.releases else "—" }}</strong></a>
+      <a href="/projects/{{ project.id }}?view=tasks"><small>Otevřené úkoly</small><strong>{{ gh_workspace.open_count if gh_workspace.available else '—' }}</strong></a>
+      <a href="/projects/{{ project.id }}?view=tasks"><small>Ve vývoji</small><strong>{{ gh_workspace.working_count if gh_workspace.board_available else '—' }}</strong></a>
+      <a href="/projects/{{ project.id }}?view=tasks"><small>K testování</small><strong>{{ gh_workspace.testing_count if gh_workspace.board_available else '—' }}</strong></a>
+      <a href="#review"><small>Otevřené PR</small><strong>{{ gh_workspace.open_prs if gh_workspace.available else '—' }}</strong></a>
     </div>
+    {% if not gh_workspace.board_available %}<p class="dev-source">Stavy Kanbanu nejsou úplně ověřené. <a href="/projects/{{ project.id }}/github">Zkontrolovat GitHub →</a></p>{% endif %}
+    <div class="fresh-card-grid">
+    <section class="dev-panel"><h3>Co vyžaduje pozornost</h3>
+      {% if gh_workspace.error %}<p>Poslední GitHub synchronizace selhala.</p>{% endif %}
+      {% if gh_workspace.partial %}<p>GitHub poskytl neúplná data.</p>{% endif %}
+      {% for i in gh_workspace.priority_issues %}<p><a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">#{{ i.number }} {{ i.title }}</a></p>{% else %}<p>{{ 'Ve snímku nejsou otevřené úkoly označené P0.' if gh_workspace.available else 'Data nejsou dostupná.' }}</p>{% endfor %}
+    </section>
+    <section class="dev-panel" id="review"><h3>Pull requesty ke kontrole</h3>
+      {% for pr in gh_workspace.open_pr_rows %}<p><a href="{{ pr.url }}" target="_blank" rel="noopener noreferrer">#{{ pr.number }} {{ pr.title }}</a> · {{ 'Koncept' if pr.draft else 'Otevřený PR' }}</p>{% else %}<p>{{ 'V načteném seznamu nejsou otevřené PR.' if gh_workspace.available else 'Data nejsou dostupná.' }}</p>{% endfor %}
+      <small>Otevřený PR není potvrzením úspěšných testů ani schválení release.</small>
+    </section>
     <section class="dev-panel"><h3>Nejbližší release</h3>
       {% if gh_workspace.next_release %}{% set m=gh_workspace.next_release %}<p><b>{{ m.title }}</b> · {{ (m.due_on or '')[:10] or 'Termín nezadán' }}</p><p>{{ m.open_issues }} otevřených · {{ m.closed_issues }} uzavřených</p>
-      {% else %}<p>{{ 'Žádný otevřený milestone.' if gh_workspace.milestones_available else 'Plán vydání zatím není ověřený. Obnov GitHub data.' }}</p>{% endif %}
+      {% else %}<p>{{ 'Žádný otevřený milestone.' if gh_workspace.milestones_available else 'Plán vydání zatím není ověřený.' }}</p>{% endif %}
       <a href="/projects/{{ project.id }}?view=testing">Otevřít release →</a>
+      <p>Poslední GitHub vydání: {{ gh_workspace.releases[0].tag_name if gh_workspace.releases else '—' }}</p>
     </section>
-    <section class="dev-panel"><h3>Oznámení</h3>{% if gh_workspace.error %}<p>GitHub synchronizace selhala.</p>{% endif %}
-      {% for run in gh_workspace.failures %}<p>{{ run.name }} · neúspěšný CI běh · {{ run.created_at or '' }}</p>{% else %}<p>{{ "V neúplném snímku nejsou zaznamenané neúspěšné CI běhy; úplný stav CI není potvrzen." if gh_workspace.partial else "V načteném seznamu nejsou zaznamenané neúspěšné CI běhy." }}</p>{% endfor %}
+    <section class="dev-panel"><h3>Naposledy uzavřené úkoly</h3>
+      {% for i in gh_workspace.recent_closed %}<p><a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">#{{ i.number }} {{ i.title }}</a> · {{ 'Dokončeno' if i.state_reason=='completed' else 'Uzavřeno' }}{% if i.closed_at %} · {{ i.closed_at[:10] }}{% endif %}</p>{% else %}<p>Ve snímku nejsou uzavřené úkoly.</p>{% endfor %}
+    </section>
+    <section class="dev-panel fresh-span-all"><h3>Oznámení a CI</h3>
+      {% for run in gh_workspace.active_failures %}<p>{{ run.name }} · neúspěšný CI běh aktuálního commitu · {{ run.created_at or '' }}</p>{% else %}<p>{{ 'Ve vzorku aktuálních commitů nejsou zjištěná selhání; nejde o úplné potvrzení CI.' if gh_workspace.actions_available else 'CI není ověřené.' }}</p>{% endfor %}
+      {% if gh_workspace.failures %}<details class="fresh-detail"><summary>Historické neúspěšné běhy (vzorek)</summary><div class="fresh-detail-body">{% for run in gh_workspace.failures %}<p>{{ run.name }} · {{ run.created_at or '' }}</p>{% endfor %}</div></details>{% endif %}
       {% if has_legacy_pending %}<p>Dřívější návrhy čekají na rozhodnutí. <a href="/projects/{{ project.id }}?view=chat">Otevřít archiv návrhů</a></p>{% endif %}
     </section>
+    </div>
   {% elif view == 'docs' %}
     <section class="dev-panel"><h3>Obchodní cíl</h3><p class="preline">{{ project_spec.get('business_goal') or project_spec.get('purpose') or 'Zatím nezadáno.' }}</p>
     {% if can_edit %}<details class="fresh-detail"><summary>Upravit cíl</summary><form method="post" action="/projects/{{ project.id }}/spec" class="form-grid">
@@ -61,10 +76,10 @@
     <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>
       {% if github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">Synchronizovat GitHub</button>{% endif %}</div>
     {% if not github_can_move %}<p class="dev-source">Přesuny vyžadují povolený zápisový konektor GitHub Projects (správce účtu).</p>{% endif %}
-    {% if gh_workspace.projects_status != 'ok' or not gh_workspace.boards %}<p class="dev-source">GitHub Projects v2 zatím není dostupný nebo není připojený k repozitáři. Obnov data a ověř oprávnění.</p>{% endif %}
+    {% if gh_workspace.projects_status != 'ok' or not gh_workspace.boards %}<p class="dev-source">GitHub Projects v2 zatím není dostupný nebo není připojený k repozitáři. Stavy nelze potvrdit; otevřené Issues bez stavu jsou zobrazené vlevo. {% if gh_workspace.projects_errors %}<b>Diagnostika: {{ gh_workspace.projects_errors|join(", ") }}</b>{% endif %} <a href="/projects/{{ project.id }}/github">Detail připojení</a>.</p>{% endif %}
     <p id="dev-board-message" role="status" aria-live="polite"></p>
     <div class="dev-kanban" id="dev-kanban" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
-      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
+      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ "Bez ověřeného stavu" if lane.key=="backlog" and not gh_workspace.board_available else lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
           <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small class="dev-board-state">{{ i.board_status }}</small>{% endif %}</summary>
           <div class="dev-issue-detail"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>
