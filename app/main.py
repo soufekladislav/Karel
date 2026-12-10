@@ -531,6 +531,20 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
     if view not in allowed_views: view='development'
     if view == 'github':
         return RedirectResponse(f'/projects/{p.id}/github', 303)
+    # GitHub work surfaces do not create or load legacy chat threads, seven
+    # workflow stages, or cross-app configuration on every navigation.
+    if view in ('development','docs','tasks','testing','releases'):
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+        spec=project_spec(db,p.id)
+        mode=project_mode(spec.get('project_type'),github_linked=bool(link))
+        if mode=='github':
+            pending=bool(pending_group(db,p.id))
+            return templates.TemplateResponse('project.html',ctx(request,u,
+                project=p,view=view,project_mode=mode,project_spec=spec,
+                gh_workspace=github_workspace(link),can_edit=can_edit_project(db,u,p),
+                has_legacy_pending=pending,pending_schedule=None,
+                notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
+                notice_url='',notice_label='Otevřít'))
     selectable_query=select(Project)
     if not is_superadmin(u):
         selectable_query=selectable_query.where(or_(
