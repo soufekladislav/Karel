@@ -26,10 +26,10 @@
     <button class="btn primary small" type="button" onclick="fillPrompt('')">Otevřít Fresh Chat</button>
     <details class="fresh-detail"><summary>Historické konverzace</summary>{% for c in chats + archived_chats %}<p><a href="/projects/{{ project.id }}?view=chat&chat_id={{ c.id }}">{{ c.title }}</a></p>{% endfor %}</details>
     {% for m in messages %}<details class="fresh-detail"><summary>{{ m.role }} · {{ m.created_at }}</summary><div class="fresh-detail-body preline">{{ m.content }}</div></details>{% else %}<p>Bez historických zpráv.</p>{% endfor %}
-    {% if proposals %}<details class="fresh-detail" open><summary>Dřívější návrhy ke schválení</summary>{% for proposal in proposals %}<p>{{ proposal.title }}</p><pre>{{ pending_action_data.get(proposal.id,{}).get('payload',{})|tojson(indent=2) }}</pre><form method="post" action="/projects/{{ project.id }}/actions/{{ proposal.id }}/dismiss"><button class="btn secondary small">Zamítnout</button></form>{% endfor %}{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/actions/approve"><button class="btn primary small">Schválit dřívější návrhy</button></form>{% endif %}</details>{% endif %}
+    {% if proposals %}<details class="fresh-detail" open><summary>Dřívější návrhy ke schválení</summary>{% for proposal in proposals %}<p>{{ proposal.title }}</p><pre>{{ pending_action_data.get(proposal.id,{}).get('payload',{})|tojson(indent=2) }}</pre>{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/actions/{{ proposal.id }}/dismiss"><button class="btn secondary small">Zamítnout</button></form>{% endif %}{% endfor %}{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/actions/approve"><button class="btn primary small">Schválit dřívější návrhy</button></form>{% endif %}</details>{% endif %}
     </div>
     {% elif view == 'tasks' %}
-    <div class="content-view fresh-clean"><h2>Úkoly</h2>{% for key,label,items in task_groups %}<details class="fresh-detail" open><summary>{{ label }} · {{ items|length }}</summary>{% for task in items %}<p>{{ task.title }}{% if can_edit %}<form method="post" action="/tasks/{{ task.id }}/status"><select name="status">{% for k,v in status_labels.items() %}<option value="{{ k }}" {% if task.status==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select><button class="btn secondary small">Uložit</button></form>{% endif %}</p>{% endfor %}</details>{% endfor %}</div>
+    <div class="content-view fresh-clean"><h2>Úkoly</h2>{% for key,label,items in task_groups %}<details class="fresh-detail" open><summary>{{ label }} · {{ items|length }}</summary>{% if key=='todo' and can_edit %}<form method="post" action="/projects/{{ project.id }}/tasks" class="form-grid"><input name="title" required placeholder="Nový úkol"><button class="btn primary small">Přidat</button></form>{% endif %}{% for task in items %}<p>{{ task.title }}{% if can_edit %}<form method="post" action="/tasks/{{ task.id }}/status"><select name="status">{% for k,v in status_labels.items() %}<option value="{{ k }}" {% if task.status==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select><button class="btn secondary small">Uložit</button></form>{% endif %}</p>{% endfor %}</details>{% endfor %}</div>
     {% elif view == 'github' %}
     <div class="content-view fresh-clean">
       <header class="view-head"><div><div class="eyebrow">Projektové zdroje</div><h2>GitHub</h2><p>GitHub má vlastní aktuální obrazovku se stavem připojení a posledním snímkem dat.</p></div></header>
@@ -364,7 +364,7 @@
       </div>
     </div>
     {% elif view == 'outputs' %}
-    <div class="content-view"><header class="view-head"><div><div class="eyebrow">Výstupy</div><h2>Balíčky a výsledky</h2><p>Instalační balíčky a další výsledky projektu. Release workflow bude postupně rozlišovat nasazenou, testovací a archivní verzi.</p></div>{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/bundle"><input type="hidden" name="chat_id" value="{{ active_chat.id }}"><button class="btn primary">Vytvořit ZIP z aktuálních souborů</button></form>{% endif %}</header><div class="output-list">{% for f in outputs %}<article class="file-card"><div class="file-icon">📦</div><div><h3><a href="/files/{{ f.id }}">{{ f.name }}</a></h3><p>{{ (f.size_bytes/1024)|round(1) }} KB · {{ f.created_at.strftime('%d.%m.%Y %H:%M') if f.created_at else '' }}</p></div><span class="state-pill {{ f.status }}">{{ f.status }}</span></article>{% else %}<div class="empty-state"><h3>Zatím bez výstupů</h3><p>Výstupy se budou uchovávat úsporně; Karel bude držet hlavně metadata a vazbu na aktuální verzi.</p></div>{% endfor %}</div></div>
+    <div class="content-view"><header class="view-head"><div><div class="eyebrow">Výstupy</div><h2>Balíčky a výsledky</h2><p>Instalační balíčky a další výsledky projektu. Release workflow bude postupně rozlišovat nasazenou, testovací a archivní verzi.</p></div>{% if can_edit %}<form method="post" action="/projects/{{ project.id }}/bundle"><button class="btn primary">Vytvořit ZIP z aktuálních souborů</button></form>{% endif %}</header><div class="output-list">{% for f in outputs %}<article class="file-card"><div class="file-icon">📦</div><div><h3><a href="/files/{{ f.id }}">{{ f.name }}</a></h3><p>{{ (f.size_bytes/1024)|round(1) }} KB · {{ f.created_at.strftime('%d.%m.%Y %H:%M') if f.created_at else '' }}</p></div><span class="state-pill {{ f.status }}">{{ f.status }}</span></article>{% else %}<div class="empty-state"><h3>Zatím bez výstupů</h3><p>Výstupy se budou uchovávat úsporně; Karel bude držet hlavně metadata a vazbu na aktuální verzi.</p></div>{% endfor %}</div></div>
 
     {% elif view == 'history' %}
     <div class="content-view"><header class="view-head"><div><div class="eyebrow">Historie</div><h2>Co se v projektu dělo</h2><p>Komunikace zůstává v archivech chatů, tady Karel drží stručnou provozní stopu důležitých změn a operací.</p></div></header><div class="timeline">{% for e in events %}<article><div class="timeline-dot"></div><div><small>{{ e.created_at.strftime('%d.%m.%Y %H:%M') if e.created_at else '' }}</small><h3>{{ e.event_type|replace('_',' ')|title }}</h3>{% if e.detail %}<p>{{ e.detail }}</p>{% endif %}</div></article>{% else %}<div class="empty-state">Historie je zatím prázdná.</div>{% endfor %}</div></div>
@@ -439,35 +439,5 @@
 {% include '_project_mobile_nav.html' %}
 <script>
 fetch('/engine/status').then(r=>r.json()).then(d=>{const e=document.getElementById('engineBadge');if(!e)return;e.closest('.source-health')?.classList.add(d.ok?'ok':'bad');e.textContent=d.ok?'Engine online':'Engine problém';e.title=d.detail||''}).catch(()=>{});
-const box=document.getElementById('messages');
-if(box){
-  // Render the most recent message immediately, before first paint. Avoid
-  // delayed smooth scrolling that visibly drags the whole conversation.
-  box.style.scrollBehavior='auto';
-  box.scrollTop=box.scrollHeight;
-  window.addEventListener('pageshow',()=>{box.scrollTop=box.scrollHeight;});
-}
-const fi=document.querySelector('.composer input[type=file]'),hint=document.querySelector('.composer .hint'); if(fi&&hint){fi.addEventListener('change',()=>hint.textContent=fi.files.length?`${fi.files.length} příloh připraveno`:'JSON, log, screenshot, ZIP, dokument…')}
-const ta=document.querySelector('.composer textarea');
-if(ta && !ta.value.trim()){
-  const guide=new URLSearchParams(window.location.search).get('guide');
-  const starts={
-    'project-start':'Pomoz mi připravit zadání tohoto projektu. Nejprve zjisti, co už máme uložené. Ptej se vždy na jednu nejdůležitější chybějící věc. Nic nezapisuj bez mého schválení.',
-    'wp-start':'Chci spravovat svůj WordPress s Karlem. Proveď mě instalací Fresh Core a připravme účel a obchodní cíle webu. Neověřené připojení ani publikaci nepředstírej. Na nic se neptej najednou.',
-    'github-start':'Chci řídit vývoj projektu s GitHubem. Nejprve ověř, zda už máme skutečně synchronizovaná data; pokud ne, poraď mi s připojením. Poté připravme zadání a první schvalovaný úkol.',
-    'github-review':'Shrň skutečný stav GitHubu, který máme uložený u tohoto projektu. Uveď, co je aktuální a co nelze ověřit, potom navrhni další krok.'
-  };
-  if(guide && starts[guide]){ta.value=starts[guide];ta.focus();}
-}
-if(ta){ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(ta.value.trim()||document.querySelector('.composer input[type=file]')?.files.length){ta.form.requestSubmit();}}});}
-const composer=document.getElementById('chatComposer');
-if(composer){composer.addEventListener('submit',()=>{
-  const loader=document.getElementById('chat-loader'), status=document.getElementById('chat-loader-text'), btn=document.getElementById('sendButton');
-  if(loader) loader.hidden=false; if(btn){btn.disabled=true;btn.textContent='Odesílám…';} if(ta) ta.readOnly=true;
-  const phases=['Ukládám zprávu','Hledám souvislosti v projektu','Načítám relevantní zdroje','Předávám zadání Fresh AI Engine','Zpracovávám odpověď'];
-  let i=0; if(status) status.textContent=phases[0];
-  window.__karelLoader=setInterval(()=>{i=Math.min(i+1,phases.length-1);if(status) status.textContent=phases[i];},1800);
-  if(box){const d=document.createElement('div');d.className='message user optimistic';d.innerHTML='<div class="bubble"><b>Ty</b><p></p></div>';const p=d.querySelector('p');if(p)p.textContent=ta?.value||'[Příloha]';box.appendChild(d);requestAnimationFrame(()=>box.scrollTop=box.scrollHeight);}
-});}
 </script>
 {% endblock %}
