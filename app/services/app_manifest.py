@@ -12,7 +12,7 @@ from ..bootstrap import bootstrap_state
 from ..config import settings
 from ..database import engine
 from ..models import User, Project, Chat, Message, Task, ProjectFile, LibraryItem, ProjectMemory, ProjectEvent
-from . import fresh_key, integration_health
+from . import fresh_key, integration_health, self_audit
 
 
 def build_app_manifest(db: Session, version: str) -> dict:
@@ -48,31 +48,9 @@ def build_app_manifest(db: Session, version: str) -> dict:
         'schema': 'karel.manifest.v2',
         'app': {'name': 'Karel', 'version': version, 'role': 'virtual_project_specialist', 'status': 'alpha'},
         'purpose': 'Řízení projektového kontextu, komunikace, úkolů, výstupů a postupně automatizovaného vývoje.',
-        'capabilities': {
-            'project_dashboard': 'active', 'project_chat': 'central_fresh_chat', 'chat_archive': 'active', 'chat_delete': 'active',
-            'brain_configuration': 'retired', 'project_workflow_profiles': 'active', 'hybrid_orchestrator': 'retired', 'tool_layer': 'legacy', 'chat_history_search': 'active', 'account_history_search': 'active', 'deterministic_reads': 'active', 'project_action_engine': 'active', 'project_write_confirmation': 'active', 'single_confirmation_execution': 'active', 'single_approval_button': 'active', 'semantic_field_routing': 'active', 'approval_result_link': 'active', 'proposal_supersede_on_discussion': 'active', 'authoritative_task_read': 'active', 'project_save_proposals': 'active', 'library_write_actions': 'active', 'chat_activity_loader': 'active',
-            'project_archive': 'active', 'project_map': 'active', 'task_management': 'active', 'project_history': 'active',
-            'attachment_content_extraction': 'active', 'zip_source_inspection': 'active', 'project_files': 'active', 'manifest_analysis': 'active', 'manifest_hash': 'active', 'account_library': 'active',
-            'context_retrieval': 'active', 'source_priority': 'active', 'implicit_manifest_refresh': 'active', 'url_source_resolver': 'active', 'cross_project_reuse': 'testing',
-            'fresh_key': 'active' if fresh_key.configured() else 'available',
-            'github_public_readonly_manual_sync': 'available',
-            'github_lossless_large_snapshot_cache': 'active',
-            'github_linked_url_chat_context': 'active',
-            'legacy_superadmin_project_access': 'active',
-            'existing_project_type_switch': 'active',
-            'github_private_admin_readonly_sync': 'available' if (settings.github_allowed_owners and settings.github_read_token) else 'requires_configuration',
-            'github_projects_v2': 'status_read_write', 'github_delta_sync': 'planned',
-            'github_write_actions': 'status_move_only',
-            'fresh_core_readonly_manual_sync': 'available',
-            'fresh_core_readonly_inventory_diff': 'available',
-            'fresh_core_static_batch_manifest': 'available',
-            'fresh_core_write_ping_validation': 'available',
-            'fresh_core_runtime_error_diagnostics': 'planned',
-            'fresh_core_write': 'planned',
-            'project_file_archive': 'active', 'project_delete_with_fk_cleanup': 'active',
-            'task_history': 'testing', 'release_management': 'planned',
-            'workspace_build': 'planned', 'autonomous_coding': 'planned', 'image_vision_analysis': 'planned',
-        },
+        'capabilities': dict(self_audit.CAPABILITIES),
+        'capability_semantics': 'Source inventory; implemented does not mean production verified.',
+        'self_audit': self_audit.chat_summary(),
         'project_management': {
             'project_map_fields': {
                 'purpose': 'Účel projektu',
@@ -87,20 +65,13 @@ def build_app_manifest(db: Session, version: str) -> dict:
             'ambiguous_write_policy': 'offer_field_choices',
         },
         'tools': {
-            'read': ['get_project','get_project_map','list_tasks','list_library','search_library','search_chat_history','search_project_history','search_account_history','search_project_memory'],
-            'write': ['update_project','update_project_map','create_task','update_task','archive_task','delete_task','save_decision','save_note','save_library_item','update_library_item'],
+            'fresh_chat_context': 'read_only',
+            'typed_work_api_read': [],
+            'typed_work_api_write': [],
             'direct_sql_for_ai': False,
+            'legacy_pending_actions': 'manual_approval_only',
         },
-        'action_engine': {
-            'enabled': False,
-            'approval_ui': 'single_button',
-            'confirmation_policy': 'one_approval_per_current_proposal',
-            'discussion_supersedes_pending': True,
-            'verification_required': True,
-            'result_link_required': True,
-            'semantic_field_routing': True,
-            'ambiguous_field_choice': True,
-        },
+        'action_engine': {'enabled': False, 'legacy_pending_actions': 'manual_approval_only'},
         'runtime': {
             'database_driver': engine.url.drivername,
             'database_ok': bool(state.get('database')),
