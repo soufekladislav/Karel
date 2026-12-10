@@ -155,6 +155,35 @@ class FreshChatHostTests(unittest.TestCase):
         with patch.object(host.settings,"fresh_chat_enabled",False):
             self.assertEqual(host.activation_error(self.owner),"disabled")
 
+    def test_missing_session_table_is_specific_and_does_not_consume_pair_code(self):
+        self.db.commit()
+        FreshChatHostSession.__table__.drop(self.engine)
+        self.assertEqual(host.session_schema_error(self.db),"session_schema_missing")
+        with patch.object(host,"verify_engine_connector") as verify, patch.object(host,"post_chat") as remote:
+            with self.assertRaises(host.ChatHostError) as ctx:
+                host.pair_application(self.db,"p"*48)
+            self.assertEqual(ctx.exception.code,"session_schema_missing")
+            state,detail=host.probe_session(self.db,self.owner,self.project,"owner")
+            self.assertEqual(state,"failed")
+            self.assertEqual(detail,host.PAIR_ERRORS["session_schema_missing"])
+            verify.assert_not_called()
+            remote.assert_not_called()
+            with patch.object(main,"current_user",return_value=self.owner):
+                response=main.fresh_chat_bootstrap(SimpleNamespace(session={}),{"mode":"drawer",
+                    "nonce":"a"*32,"context":{"project_id":str(self.project.id),"module":"tasks"}},self.db)
+            self.assertEqual(json.loads(response.body)["code"],"session_schema_missing")
+
+    def test_pair_checks_engine_before_consuming_code(self):
+        with patch.object(host,"verify_engine_connector",side_effect=host.ChatHostError("engine_key_rejected")), patch.object(host,"post_chat") as remote:
+            with self.assertRaises(host.ChatHostError) as ctx:
+                host.pair_application(self.db,"p"*48)
+            self.assertEqual(ctx.exception.code,"engine_key_rejected")
+            remote.assert_not_called()
+        with patch.object(host,"verify_engine_connector") as verify, patch.object(host,"post_chat",return_value={"ok":True}) as remote:
+            self.assertTrue(host.pair_application(self.db,"p"*48)["ok"])
+            verify.assert_called_once()
+            self.assertEqual(remote.call_args.args[0],"/v1/embed/pair")
+
     def test_pairing_sends_existing_engine_key_server_side(self):
         with patch.object(host.httpx, "Client") as client:
             response=client.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
