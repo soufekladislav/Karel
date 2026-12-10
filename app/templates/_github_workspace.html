@@ -35,8 +35,8 @@
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
     <p class="dev-source">Stavy z dostupných Projects v2; bez ověřeného stavu je otevřené Issue v backlogu. Změny zatím přímo v GitHubu.</p>
     <div class="dev-kanban" aria-label="Kanban GitHub Issues">
-      {% for lane in gh_workspace.lanes %}<section class="dev-lane"><h3>{{ lane.label }} <small>{{ lane.items|length }}</small></h3>
-        {% for i in lane.items %}<a class="dev-issue" data-milestone="{{ i.milestone_key or '__none' }}" href="{{ i.url }}" target="_blank" rel="noopener noreferrer"><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small>{{ i.board_status }}</small>{% endif %}</a>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
+      {% for lane in gh_workspace.lanes %}<section class="dev-lane"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
+        {% for i in lane['items'] %}<a class="dev-issue" data-milestone="{{ i.milestone_key or '__none' }}" href="{{ i.url }}" target="_blank" rel="noopener noreferrer"><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small>{{ i.board_status }}</small>{% endif %}</a>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>
     <script>document.getElementById('dev-milestone-filter').addEventListener('change',function(){document.querySelectorAll('.dev-issue').forEach(el=>{el.hidden=!!this.value&&el.dataset.milestone!==this.value;});});</script>
   {% else %}
