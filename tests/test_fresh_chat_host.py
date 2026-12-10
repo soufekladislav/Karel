@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
-from app.models import User, Project, ProjectMember, Task, FreshChatHostSession
+from app.models import User, Project, ProjectMember, Task, FreshChatHostSession, GitHubRepoLink, ProjectMemory, LibraryItem
 from app.services import fresh_chat_host as host
 from app import main
 
@@ -113,6 +113,47 @@ class FreshChatHostTests(unittest.TestCase):
         args = provider.call_args.args
         self.assertEqual(args[0], "/v1/embed/sessions")
         self.assertEqual(args[1]["external_user_id"], str(self.owner.id))
+
+    def test_linked_project_callback_with_library_and_large_snapshot(self):
+        self.db.add(ProjectMemory(project_id=self.project.id,kind="business_goal",
+            title="Goal",content="Cíl "*1000,verified=True))
+        self.db.add(GitHubRepoLink(project_id=self.project.id,repository_full_name="demo/Karel",
+            snapshot_json=json.dumps({"repository":"demo/Karel","issues":[
+                {"number":n,"title":"Úkol "*100,"state":"open"} for n in range(1,101)],
+                "partial":{"projects":True}})))
+        self.db.add_all([LibraryItem(owner_id=self.owner.id,title="Knihovna "*20) for _ in range(12)])
+        self.db.commit()
+        payload=self.issue()
+        response=main.fresh_chat_context(SimpleNamespace(headers={"Authorization":"Bearer "+"s"*48}),payload,self.db)
+        self.assertEqual(response.status_code,200)
+        result=json.loads(response.body)
+        self.assertTrue(result["allowed"])
+        snap=result["scope_snapshot"]
+        self.assertLessEqual(len(json.dumps(snap,ensure_ascii=False).encode()),16000)
+        self.assertEqual(snap["open_tasks_count"],100)
+        self.assertTrue(snap["github_snapshot_partial"])
+        self.assertIn("reusable_components",snap)
+
+    def test_bootstrap_returns_safe_specific_failure_and_revokes_session(self):
+        request=SimpleNamespace(session={})
+        with patch.object(main,"current_user",return_value=self.owner), \
+             patch.object(host,"post_chat",side_effect=host.ChatHostError("billing_changed")), \
+             patch.object(main.integration_health,"record") as record:
+            response=main.fresh_chat_bootstrap(request,{"mode":"drawer",
+                "nonce":"a"*32,"context":{"project_id":str(self.project.id),"module":"tasks"}},self.db)
+        self.assertEqual(response.status_code,503)
+        self.assertEqual(json.loads(response.body)["code"],"billing_changed")
+        self.assertEqual(record.call_args.args[1],"failed")
+        self.assertEqual(self.db.query(FreshChatHostSession).count(),0)
+
+    def test_remote_errors_are_exact_and_do_not_relay_unknown_content(self):
+        self.assertEqual(host.remote_error("/v1/embed/sessions",403,"Provozní API klíč aplikace se změnil nebo není ověřený."),"billing_changed")
+        self.assertEqual(host.remote_error("/v1/embed/sessions",503,"Pracovní kontext není dostupný."),"callback_unavailable")
+        self.assertEqual(host.remote_error("/v1/embed/sessions",401,"secret unknown body"),"host_auth")
+        self.assertEqual(host.remote_error("/v1/embed/sessions",503,"secret unknown body"),"remote_unavailable")
+        self.assertEqual(host.activation_error(self.other),"user_not_enabled")
+        with patch.object(host.settings,"fresh_chat_enabled",False):
+            self.assertEqual(host.activation_error(self.owner),"disabled")
 
     def test_pairing_sends_existing_engine_key_server_side(self):
         with patch.object(host.httpx, "Client") as client:
