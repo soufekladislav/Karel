@@ -16,7 +16,7 @@ class WorkspaceUxTests(unittest.TestCase):
         cls.templates = env
 
     def test_existing_templates_remain_parseable(self):
-        for name in ('base.html', '_sidebar.html', '_project_mobile_nav.html', 'project.html', 'dashboard.html',
+        for name in ('base.html', '_sidebar.html', 'project.html', 'dashboard.html',
                      'library.html', 'github.html', '_project_journey.html', 'settings.html', 'account.html', 'admin.html'):
             with self.subTest(template=name):
                 self.templates.get_template(name)
@@ -25,8 +25,10 @@ class WorkspaceUxTests(unittest.TestCase):
         menu = (ROOT / 'app' / 'templates' / '_sidebar.html').read_text(encoding='utf-8')
         for name in ('Nástěnka','Projekt','Úkoly','Testování a release'):
             self.assertIn(name,menu)
-        self.assertIn("{% if project_mode != 'github' %}",menu)
-        self.assertIn('<a href="/settings">Nastavení</a>',menu)
+        self.assertIn("{% if nav_mode != 'github' %}",menu)
+        self.assertIn('href="/settings"',menu)
+        self.assertIn('href="/library"',menu)
+        self.assertNotIn('Nástroje a nastavení',menu)
 
     def test_github_view_has_real_route_without_legacy_placeholder(self):
         page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
@@ -57,14 +59,39 @@ class WorkspaceUxTests(unittest.TestCase):
         self.assertIn("('synced','error')", github)
         self.assertIn('karel-snapshot-disclaimer', github)
 
-    def test_mobile_navigation_is_shared_with_github(self):
-        nav = (ROOT / 'app' / 'templates' / '_project_mobile_nav.html').read_text(encoding='utf-8')
-        page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
-        github = (ROOT / 'app' / 'templates' / 'github.html').read_text(encoding='utf-8')
-        self.assertIn("include '_project_mobile_nav.html'", page)
-        self.assertIn("include '_project_mobile_nav.html'", github)
-        self.assertIn('project-mobile-nav', nav)
-        self.assertIn("view=='github'", nav)
+    def test_single_navigation_is_shared_on_desktop_and_mobile(self):
+        base=(ROOT/'app'/'templates'/'base.html').read_text(encoding='utf-8')
+        page=(ROOT/'app'/'templates'/'project.html').read_text(encoding='utf-8')
+        github=(ROOT/'app'/'templates'/'github.html').read_text(encoding='utf-8')
+        self.assertEqual(base.count("include '_sidebar.html'"),1)
+        self.assertIn('aria-controls="karel-navigation"',base)
+        self.assertNotIn('account-mobile-nav',base)
+        for template in (page,github):
+            self.assertNotIn("include '_sidebar.html'",template)
+            self.assertNotIn("include '_project_mobile_nav.html'",template)
+            self.assertNotIn('class="karel-workspace-tabs"',template)
+
+    def test_same_footer_and_project_navigation_on_global_pages(self):
+        from types import SimpleNamespace
+        p=SimpleNamespace(id=2,name='Karel',status='active')
+        u=SimpleNamespace(name='Owner',email='owner@example.invalid',role='user')
+        menu=self.templates.get_template('_sidebar.html')
+        for path,view,actual in (('/projects/2','tasks',p),('/library','',None),('/settings','',None),('/account','',None)):
+            with self.subTest(path=path):
+                rendered=menu.render(request=SimpleNamespace(url=SimpleNamespace(path=path)),
+                    user=u,project=actual,view=view,sidebar_projects=[p],
+                    navigation_project=p,navigation_project_mode='github')
+                self.assertEqual(rendered.count('href="/library"'),1)
+                self.assertEqual(rendered.count('href="/settings"'),1)
+                self.assertEqual(rendered.count('href="/account"'),1)
+                self.assertIn('Owner',rendered)
+                self.assertIn('href="/projects/2?view=tasks"',rendered)
+                self.assertNotIn('Další části projektu',rendered)
+                self.assertNotIn('Admin konzole',rendered)
+        root=menu.render(request=SimpleNamespace(url=SimpleNamespace(path='/')),
+                         user=u,project=None,sidebar_projects=[p],navigation_project=None)
+        self.assertNotIn('href="/projects/2?view=tasks"',root)
+        self.assertIn('href="/library"',root)
 
     def test_github_import_is_user_facing_but_server_token_remains_restricted(self):
         repo_import = (ROOT / 'app' / 'templates' / 'github_import.html').read_text(encoding='utf-8')
@@ -100,7 +127,6 @@ class WorkspaceUxTests(unittest.TestCase):
         dashboard=(ROOT/'app'/'templates'/'dashboard.html').read_text(encoding='utf-8')
         project=(ROOT/'app'/'templates'/'project.html').read_text(encoding='utf-8')
         nav=(ROOT/'app'/'templates'/'_sidebar.html').read_text(encoding='utf-8')
-        mobile=(ROOT/'app'/'templates'/'_project_mobile_nav.html').read_text(encoding='utf-8')
         journey=(ROOT/'app'/'templates'/'_project_journey.html').read_text(encoding='utf-8')
         main=(ROOT/'app'/'main.py').read_text(encoding='utf-8')
         self.assertIn('Mám WordPress web', dashboard)
@@ -113,7 +139,7 @@ class WorkspaceUxTests(unittest.TestCase):
         self.assertIn("include '_project_journey.html'", project)
         self.assertIn('Připravujeme', journey)
         self.assertIn('Můj WordPress', nav)
-        self.assertIn("view=='website'", mobile)
+        self.assertIn("nav_mode=='wordpress'", nav)
         self.assertIn("@app.post('/projects/{project_id}/mode')", main)
         self.assertIn("@app.post('/projects/{project_id}/website-url')", main)
 

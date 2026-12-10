@@ -8,19 +8,31 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=41">
+  <link rel="stylesheet" href="/static/app.css?v=42">
 </head>
 <body>
 
-{% if user and self.pageclass()|trim != 'project-page project-v2' %}
-<aside class="global-sidebar project-sidebar" aria-label="Hlavní navigace">{% include '_sidebar.html' %}</aside>
+{% if user %}
+<header class="karel-mobile-header"><button type="button" id="karel-menu-toggle" aria-controls="karel-navigation" aria-expanded="false">☰ Menu</button><span>Karel</span></header>
+<button type="button" class="karel-navigation-backdrop" id="karel-menu-backdrop" aria-label="Zavřít nabídku" hidden></button>
+<aside id="karel-navigation" class="global-sidebar project-sidebar karel-navigation" aria-label="Hlavní navigace">{% include '_sidebar.html' %}</aside>
 {% endif %}
-{% if user and self.pageclass()|trim != 'project-page project-v2' %}
-<nav class="account-mobile-nav" aria-label="Mobilní navigace"><a href="/">Projekty</a><a href="/library">Knihovna</a><a href="/settings">Nastavení</a><a href="/account">Účet</a></nav>
-{% endif %}
-<main class="page {% block pageclass %}{% endblock %} {% if user and self.pageclass()|trim != 'project-page project-v2' %}with-global-sidebar{% endif %}">{% block content %}{% endblock %}</main>
+<main class="page {% block pageclass %}{% endblock %} {% if user %}with-global-sidebar{% endif %}">{% block content %}{% endblock %}</main>
 {% if user %}{% include '_fresh_chat_drawer.html' %}{% endif %}
 <script>
+(() => {
+  const button=document.getElementById('karel-menu-toggle'), nav=document.getElementById('karel-navigation'), backdrop=document.getElementById('karel-menu-backdrop');
+  if(!button||!nav||!backdrop)return;
+  function setOpen(open, restore=true){
+    nav.classList.toggle('navigation-open',open);
+    backdrop.hidden=!open;button.setAttribute('aria-expanded',String(open));
+    if(open)nav.querySelector('a,button,select')?.focus();else if(restore)button.focus();
+  }
+  button.addEventListener('click',()=>setOpen(button.getAttribute('aria-expanded')!=='true'));
+  backdrop.addEventListener('click',()=>setOpen(false));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&button.getAttribute('aria-expanded')==='true')setOpen(false);});
+  window.matchMedia('(min-width:761px)').addEventListener('change',e=>{if(e.matches)setOpen(false,false);});
+})();
 function toggle(id){const e=document.getElementById(id); if(e) e.classList.toggle('open')}
 function fillPrompt(text){document.getElementById('karel-fresh-chat-launcher')?.click();}
 function openEdit(id){const e=document.getElementById(id); if(e) e.classList.toggle('open')}

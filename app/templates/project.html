@@ -2,22 +2,10 @@
 {% block pageclass %}project-page project-v2{% endblock %}
 {% block content %}
 <div class="project-app {% if view != 'chat' %}with-context-chat{% endif %}{% if view == 'development' %} pipeline-view{% endif %}">
-  <aside class="project-sidebar" aria-label="Navigace projektu">{% include '_sidebar.html' %}</aside>
 
   <section class="project-content">
     {% if notice %}<div class="project-alert ok">{{ notice }}{% if notice_url %} <a class="result-link" href="{{ notice_url }}">{{ notice_label }} →</a>{% endif %}</div>{% endif %}
     {% if error %}<div class="project-alert error">{{ error }}</div>{% endif %}
-
-    {% if project_mode != 'github' and view in ['development','tasks','testing','releases','outputs','history','files','components'] %}
-    <nav class="karel-workspace-tabs" aria-label="Části projektové pipeline">
-      <a href="/projects/{{ project.id }}?view=development" class="{% if view=='development' %}active{% endif %}">Přehled</a>
-      <a href="/projects/{{ project.id }}?view=tasks" class="{% if view=='tasks' %}active{% endif %}">Úkoly</a>
-      <a href="/projects/{{ project.id }}?view=testing" class="{% if view=='testing' %}active{% endif %}">Testování</a>
-      <a href="/projects/{{ project.id }}?view=releases" class="{% if view in ['releases','outputs'] %}active{% endif %}">Release</a>
-      <a href="/projects/{{ project.id }}?view=history" class="{% if view=='history' %}active{% endif %}">Historie</a>
-      <details class="karel-more"><summary>Další</summary><a href="/projects/{{ project.id }}?view=files">Soubory</a><a href="/projects/{{ project.id }}?view=components">Komponenty</a></details>
-    </nav>
-    {% endif %}
 
     {% if project_mode == 'github' and view in ['development','docs','tasks','testing','releases'] %}
     {% include '_github_workspace.html' %}
@@ -436,7 +424,7 @@
 
 </div>
 
-{% include '_project_mobile_nav.html' %}
+
 <script>
 fetch('/engine/status').then(r=>r.json()).then(d=>{const e=document.getElementById('engineBadge');if(!e)return;e.closest('.source-health')?.classList.add(d.ok?'ok':'bad');e.textContent=d.ok?'Engine online':'Engine problém';e.title=d.detail||''}).catch(()=>{});
 </script>

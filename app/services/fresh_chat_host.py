@@ -194,6 +194,9 @@ def authorize_context(db, body: dict, get_role) -> dict:
     if github_mode:
         count=board["open_count"] if board["available"] else None
         tasks=[]
+    from .library_catalog import context_catalog
+    from ..models import LibraryItem
+    own_library=db.scalars(select(LibraryItem).where(LibraryItem.owner_id==user.id).order_by(LibraryItem.id.desc()).limit(12)).all()
     snapshot = {
         "source": "Karel local database; GitHub metadata is cached, not a live audit",
         "project": {"id": project.id, "name": project.name[:120], "role": role,
@@ -211,6 +214,9 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "task_source":"GitHub cached Issues" if github_mode else "Karel local tasks",
         "github_snapshot_available":board["available"],"github_snapshot_partial":board["partial"],
         "github_snapshot_time":board["fetched_at"],
+        "reusable_components": context_catalog(),
+        "account_library": [{"title":i.title[:120],"category":i.category[:80]} for i in own_library],
+        "library_url": "/library",
         "work_api": "read-only; no writes or deployment"
     }
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["open_tasks"]:
@@ -218,6 +224,8 @@ def authorize_context(db, body: dict, get_role) -> dict:
         snapshot["tasks_truncated"] = True
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["github_issues"]:
         snapshot["github_issues"].pop()
+    while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["account_library"]:
+        snapshot["account_library"].pop()
     return dict(allowed=True, authorization_revision=row.revision,
         billing_key_hash=digest(settings.engine_api_key),
         organization_label="", project_label=project.name[:120],
