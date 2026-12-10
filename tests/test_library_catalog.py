@@ -22,7 +22,7 @@ class LibraryCatalogTests(unittest.TestCase):
 
     def test_shared_standards_are_searchable_and_have_real_files(self):
         root=Path(__file__).resolve().parents[1]/"app"
-        for query,ident in (("manifest","fresh-operational-manifest"),("párování","fresh-chat-host"),("Poppins","fresh-typography")):
+        for query,ident in (("manifest","fresh-operational-manifest"),("párování","fresh-chat-host"),("Poppins","fresh-typography"),("formulář","fresh-form")):
             with self.subTest(query=query):
                 item=next(c for c in library_catalog.search_components(query) if c["id"]==ident)
                 self.assertTrue((root/item["spec"].lstrip("/")).is_file())
