@@ -88,10 +88,10 @@
       {% endif %}
       {% if link and snapshot and github_status.kind in ('synced','error') %}
       <section class="karel-github-metrics" aria-label="Načtená GitHub data">
-        <div><strong>{{ snapshot.counts.open_issues }}</strong><span>otevřených Issues · {{ snapshot.counts.issues_loaded }} načtených Issues</span></div>
-        <div><strong>{{ snapshot.counts.prs_loaded }}</strong><span>načtených Pull Requestů</span></div>
-        <div><strong>{{ snapshot.counts.projects_loaded }}</strong><span>načtených Projects</span></div>
-        <div><strong>{{ snapshot.counts.workflow_runs }}</strong><span>běhů testů CI</span></div>
+        <div><strong>{{ snapshot.get('counts',{}).get('open_issues','—') }}</strong><span>otevřených Issues · {{ snapshot.get('counts',{}).get('issues_loaded','—') }} načtených Issues</span></div>
+        <div><strong>{{ snapshot.get('counts',{}).get('prs_loaded','—') }}</strong><span>načtených Pull Requestů</span></div>
+        <div><strong>{{ snapshot.get('counts',{}).get('projects_loaded','—') }}</strong><span>načtených Projects</span></div>
+        <div><strong>{{ snapshot.get('counts',{}).get('workflow_runs','—') }}</strong><span>běhů testů CI</span></div>
       </section>
       <p class="karel-snapshot-disclaimer">Poslední uložený snímek GitHubu, nikoli živá data. Počty mohou být omezené rozsahem synchronizace a oprávněními.</p>
 
@@ -103,7 +103,7 @@
              Jejich text může použít v chatu k vysvětlení projektu. Nejde o kompletní prohlídku veškerého kódu.</p>
           {% for doc in gh_docs %}
             <p><a class="karel-text-link" href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">{{ doc.path }}</a>
-               · otisk {{ doc.sha[:10] }}{% if doc.excerpt_truncated %} · pouze výňatek{% endif %}</p>
+               {% if doc.get('sha') %} · otisk {{ doc.get('sha')[:10] }}{% else %} · otisk neuveden{% endif %}{% if doc.excerpt_truncated %} · pouze výňatek{% endif %}</p>
           {% endfor %}
           {% if snapshot.get('documentation_status') != 'complete_selection' %}
             <p>Další zvolené dokumenty se nepodařilo ověřit. Výsledek je neúplný.</p>
@@ -121,12 +121,12 @@
         </div>
         <div class="karel-github-links">
           <div><h3>Issues</h3>
-            {% for issue in snapshot.issues[:6] %}
+            {% for issue in snapshot.get('issues',[])[:6] %}
             <p><a href="{{ issue.url }}" target="_blank" rel="noopener noreferrer">#{{ issue.number }} – {{ issue.title }}</a></p>
             {% else %}<p>V tomto snímku nejsou Issues.</p>{% endfor %}
           </div>
           <div><h3>Pull Requesty</h3>
-            {% for pr in snapshot.pull_requests[:6] %}
+            {% for pr in snapshot.get('pull_requests',[])[:6] %}
             <p><a href="{{ pr.url }}" target="_blank" rel="noopener noreferrer">#{{ pr.number }} – {{ pr.title }}</a></p>
             {% else %}<p>V tomto snímku nejsou Pull Requesty.</p>{% endfor %}
           </div>
@@ -136,12 +136,12 @@
           <div class="fresh-detail-body">
             <p>GitHub Projects v2: {{ snapshot.projects_v2_status }}. CI: {{ snapshot.actions_status }}.</p>
             {% for board in snapshot.projects_v2 %}
-            <p><a href="{{ board.url }}" target="_blank" rel="noopener noreferrer">{{ board.title }}</a> – {{ board.items|length }} položek</p>
+            <p><a href="{{ board.url }}" target="_blank" rel="noopener noreferrer">{{ board.title }}</a> – {{ board.get('items',[])|length }} položek</p>
             {% else %}<p>Pro tento repozitář nejsou dostupné žádné Projects v2 boardy.</p>{% endfor %}
-            {% for run in snapshot.workflow_runs[:5] %}
+            {% for run in snapshot.get('workflow_runs',[])[:5] %}
             <p>{% if run.url %}<a href="{{ run.url }}" target="_blank" rel="noopener noreferrer">{{ run.name }}</a>{% else %}{{ run.name }}{% endif %} – {{ run.conclusion or run.status }}</p>
             {% endfor %}
-            {% if snapshot.partial.issues or snapshot.partial.prs %}<p>Načtený seznam je omezený; pro úplný přehled otevři GitHub.</p>{% endif %}
+            {% if snapshot.get('partial',{}).get('issues') or snapshot.get('partial',{}).get('prs') %}<p>Načtený seznam je omezený; pro úplný přehled otevři GitHub.</p>{% endif %}
           </div>
         </details>
       </section>
