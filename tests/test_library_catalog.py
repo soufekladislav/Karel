@@ -2,6 +2,7 @@
 import json
 import unittest
 from types import SimpleNamespace
+from pathlib import Path
 from unittest.mock import patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -18,6 +19,23 @@ class LibraryCatalogTests(unittest.TestCase):
         self.assertEqual(library_catalog.search_components("neexistujici-komponenta"),[])
         self.assertIn("specification",library_catalog.context_catalog()[0])
         self.assertIn("github.com/search?",library_catalog.github_discovery_url("python ui"))
+
+    def test_shared_standards_are_searchable_and_have_real_files(self):
+        root=Path(__file__).resolve().parents[1]/"app"
+        for query,ident in (("manifest","fresh-operational-manifest"),("párování","fresh-chat-host"),("Poppins","fresh-typography")):
+            with self.subTest(query=query):
+                item=next(c for c in library_catalog.search_components(query) if c["id"]==ident)
+                self.assertTrue((root/item["spec"].lstrip("/")).is_file())
+                for asset in item["assets"]:
+                    self.assertTrue((root/asset["url"].lstrip("/")).is_file())
+        admin=(root/"templates"/"admin.html").read_text(encoding="utf-8")
+        base=(root/"templates"/"base.html").read_text(encoding="utf-8")
+        typography=(root/"static"/"library"/"fresh-typography"/"v1"/"typography.css").read_text(encoding="utf-8")
+        self.assertIn('href="https://aiengine.freshcrackers.cz/admin/diagnostics"',admin)
+        self.assertIn("Lokální technický manifest Karla",admin)
+        self.assertIn("/static/library/fresh-typography/v1/typography.css",base)
+        self.assertIn("--fc-type-base:14px",typography)
+        self.assertIn("--fc-type-meta:12px",typography)
 
     def test_suggestions_do_not_expose_other_accounts(self):
         engine=create_engine("sqlite+pysqlite:///:memory:")
