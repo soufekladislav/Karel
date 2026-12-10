@@ -23,6 +23,28 @@ BUILTIN_COMPONENTS = (
             {"label": "CSS", "url": "/static/library/fresh-search-filter/v1/search-filter.css"},
         ),
     },
+    {
+        "id":"fresh-operational-manifest","title":"Fresh provozní manifest","version":"1.0.0",
+        "category":"Standard / provoz a diagnostika",
+        "status":"standard schválen · implementace podle aplikace",
+        "description":"Centrální manifest AI Engine, skutečné provozní důkazy a chyby z aplikací, povinný proklik v superadminu.",
+        "tags":("manifest","diagnostika","provoz","errors","AI Engine","superadmin","health","monitoring"),
+        "source":"https://github.com/soufekladislav/AI---chat/blob/main/templates/admin_dashboard.html",
+        "source_label":"Fresh Chat · referenční superadmin",
+        "spec":"/static/library/fresh-operational-manifest/v1/README.md",
+        "assets":(),
+    },
+    {
+        "id":"fresh-chat-host","title":"Fresh Chat – připojení aplikace","version":"1.0.0",
+        "category":"Standard / integrace",
+        "status":"standard schválen · Ema a Karel · provozní přejímka dle aplikace",
+        "description":"Centrální chat, jednorázové párování, lokální ACL, grant, kontext, oddělené work API a účtování přes AI Engine.",
+        "tags":("Fresh Chat","connector","chat","párování","integrace","Ema","Karel","host"),
+        "source":"https://github.com/soufekladislav/Ema/blob/main/ema/fresh_integration.py",
+        "source_label":"Ema · referenční host",
+        "spec":"/static/library/fresh-chat-host/v1/README.md",
+        "assets":(),
+    },
 )
 DISCOVERY_SOURCES = (
     {"title": "GitHub Topics · Python", "url": "https://github.com/topics/python", "description": "Repozitáře a knihovny podle tématu."},
@@ -55,7 +77,7 @@ def context_catalog():
     return [{"id": c["id"], "name": c["title"], "version": c["version"],
              "status": c["status"], "description": c["description"],
              "source": c["source"], "specification": c["spec"],
-             "catalog_page": "/library?q="+c["id"].replace("-","%20")}
+             "catalog_page": "/library?"+urlencode({"q":c["title"]})+"#component-"+c["id"]}
             for c in BUILTIN_COMPONENTS]
 
 def suggestions(items, query):
