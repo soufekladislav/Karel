@@ -31,6 +31,8 @@ class Settings:
     # Single-admin P1: read-only GitHub credential, never in DB or UI.
     github_read_token = os.getenv('GITHUB_READ_TOKEN', '')
     github_allowed_owners = os.getenv('GITHUB_ALLOWED_OWNERS', '')
+    github_projects_write_token = os.getenv('GITHUB_PROJECTS_WRITE_TOKEN', '')
+    github_projects_write_enabled = os.getenv('GITHUB_PROJECTS_WRITE_ENABLED','false').lower() in ('1','true','yes','on')
     # Separate Contents:write credential. Never reuse a read-only token for
     # mutation or expose its value in UI, logs, diagnostics or databases.
     github_schedule_write_token = os.getenv('GITHUB_SCHEDULE_WRITE_TOKEN', '')

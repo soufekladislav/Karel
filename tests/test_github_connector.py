@@ -70,6 +70,48 @@ class GitHubReadTests(unittest.TestCase):
         self.assertNotIn("PUT", calls)
         self.assertNotIn("DELETE", calls)
 
+    def test_issue_membership_discovers_personal_board_and_paginates(self):
+        import json
+        from app.services.github_connector import ISSUE_PROJECTS_QUERY, ISSUE_PROJECTS_MORE_QUERY
+        calls=[]
+        def handler(req):
+            if req.url.path=="/graphql":
+                data=json.loads(req.content)
+                q=data["query"]
+                if q==ISSUE_PROJECTS_QUERY:
+                    calls.append("first")
+                    return httpx.Response(200,json={"data":{"nodes":[{"id":"I_7","number":7,"title":"Improve sync",
+                        "repository":{"nameWithOwner":"demo/Karel"},"projectItems":{"nodes":[
+                        {"id":"ITEM_1","project":{"id":"P_2","number":12,"title":"Personal project","url":"https://github.com/users/demo/projects/12"},"status":{"name":"Todo"}}],
+                        "pageInfo":{"hasNextPage":True,"endCursor":"next"}}}]}})
+                if q==ISSUE_PROJECTS_MORE_QUERY:
+                    calls.append("next")
+                    return httpx.Response(200,json={"data":{"node":{"projectItems":{"nodes":[
+                        {"id":"ITEM_2","project":{"id":"P_3","number":13,"title":"Second project","url":"https://github.com/users/demo/projects/13"},"stav":{"name":"Hotovo"}}],
+                        "pageInfo":{"hasNextPage":False}}}}})
+            return make_handler()(req)
+        with GitHubReader(token="test-token",client=httpx.Client(transport=httpx.MockTransport(handler))) as api:
+            snap=api.snapshot("demo/Karel","demo")
+        self.assertEqual(calls,["first","next"])
+        self.assertEqual({p["id"] for p in snap["projects_v2"]},{"P_1","P_2","P_3"})
+        self.assertFalse(snap["partial"]["projects"])
+        self.assertEqual(snap["projects_v2"][1]["items"][0]["fields"]["Status"],"Todo")
+
+    def test_rest_issues_pagination_reads_second_page(self):
+        def handler(req):
+            if req.url.path.endswith("/issues"):
+                page=req.url.params.get("page")
+                if page=="1":
+                    return httpx.Response(200,json=[{"number":i,"id":i,"title":str(i),"state":"open"} for i in range(1,101)])
+                if page=="2":
+                    return httpx.Response(200,json=[{"number":101,"id":101,"title":"Last","state":"open"}])
+                raise AssertionError("Unexpected third page")
+            return make_handler()(req)
+        with GitHubReader(client=httpx.Client(transport=httpx.MockTransport(handler))) as api:
+            snap=api.snapshot("demo/Karel","demo")
+        self.assertEqual(snap["counts"]["issues_loaded"],101)
+        self.assertFalse(snap["partial"]["issues"])
+
     def test_project_api_access_denied_does_not_fake_board(self):
         client = httpx.Client(transport=httpx.MockTransport(make_handler(projects_error=True)))
         with GitHubReader(token="test-token", client=client) as api:

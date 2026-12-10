@@ -42,7 +42,8 @@ from .services import fresh_key, fresh_chat_host
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
-from .services.github_workspace import workspace as github_workspace
+from .services.github_workspace import workspace as github_workspace, LANES as GITHUB_LANES
+from .services.github_board_write import move_issue
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
 from .services.workflow import get_stages, alerts as workflow_alerts, STATUSES as STAGE_STATUSES
@@ -121,7 +122,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.39-central-workspace'
+APP_VERSION = '2.0.0-alpha.40-kanban-sync'
 
 
 PROJECT_SPEC_KINDS = {
@@ -542,6 +543,8 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
             return templates.TemplateResponse('project.html',ctx(request,u,
                 project=p,view=view,project_mode=mode,project_spec=spec,
                 gh_workspace=github_workspace(link),can_edit=can_edit_project(db,u,p),
+                github_can_move=github_board_write_allowed(u,p,link),
+                github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
                 notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
                 notice_url='',notice_label='Otevřít'))
@@ -1437,13 +1440,20 @@ def update_profile(request:Request,name:str=Form(''),password:str=Form(''),db:Se
 def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=Depends(get_db)):
     u=require_user(request,db)
     if not is_superadmin(u): raise HTTPException(403)
-    if not fresh_chat_host.configured() or not fresh_chat_host.TOKEN.fullmatch(pair_code):
+    pair_code=pair_code.strip()
+    if not fresh_chat_host.TOKEN.fullmatch(pair_code):
         return RedirectResponse('/admin?chat_pair=invalid',303)
+    if not fresh_chat_host.configured(pairing=True):
+        return RedirectResponse('/admin?chat_pair=configuration',303)
     try:
         fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
         return RedirectResponse('/admin?chat_pair=ok',303)
+    except fresh_chat_host.ChatHostError as exc:
+        return RedirectResponse('/admin?chat_pair='+exc.code,303)
+    except httpx.RequestError:
+        return RedirectResponse('/admin?chat_pair=network',303)
     except Exception:
-        return RedirectResponse('/admin?chat_pair=failed',303)
+        return RedirectResponse('/admin?chat_pair=remote_rejected',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
@@ -1491,7 +1501,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
         'files': db.scalar(select(func.count(ProjectFile.id))) or 0,
         'library': db.scalar(select(func.count(LibraryItem.id))) or 0,
     }
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state())))
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
@@ -1629,6 +1639,87 @@ def github_project_page(request: Request, project_id: int, chat_id: int | None =
         notice=request.query_params.get('notice', '')[:300],
         error=request.query_params.get('error', '')[:300],
     ))
+
+
+def github_board_write_allowed(user, project, link):
+    # The server-wide PAT must never be delegated to unrelated tenants.
+    if not (is_superadmin(user) and project.status!='archived' and link and
+            settings.github_projects_write_enabled and settings.github_projects_write_token):
+        return False
+    try:
+        validate_repository(link.repository_full_name, settings.github_allowed_owners)
+        return True
+    except GitHubSyncError:
+        return False
+
+
+@app.post('/projects/{project_id}/github/board/move')
+def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_board_write_allowed(u,p,link):
+        return JSONResponse({"ok":False,"error":"Zápis do GitHub Projects není povolen."},status_code=403)
+    number=body.get("number")
+    lane=body.get("lane")
+    if type(number) is not int or number<=0 or not isinstance(lane,str) or lane not in dict(GITHUB_LANES):
+        return JSONResponse({"ok":False,"error":"Neplatné Issue nebo cílový stav."},status_code=400)
+    snap=decode_snapshot(link.snapshot_json)
+    repo=link.repository_full_name
+    if str(snap.get("repository") or "").casefold()!=repo.casefold() or not any(i.get("number")==number for i in snap.get("issues",[])):
+        return JSONResponse({"ok":False,"error":"Issue není v ověřeném snímku projektu."},status_code=409)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            changed=move_issue(reader,snap,repo,number,lane)
+    except GitHubSyncError as exc:
+        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
+    # The mutation was read back from GitHub. Update only that cached field;
+    # do not change the timestamp of the last full synchronization.
+    try:
+        from .services.github_snapshot_codec import encode_snapshot
+        for board in snap.get("projects_v2",[]):
+            if board.get("id")==changed["board_id"]:
+                for item in board.get("items",[]):
+                    if item.get("id")==changed["item_id"]:
+                        item.setdefault("fields",{})[changed["field"]]=changed["status"]
+        link.snapshot_json=encode_snapshot(snap)
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_project_status_changed",
+                            detail=f"Issue #{number}: {changed['status']}"))
+        db.commit()
+    except Exception:
+        db.rollback()
+        return JSONResponse({"ok":True,"refresh_required":True,"status":changed["status"],
+                             "message":"GitHub změnu potvrdil, místní snímek nelze uložit. Obnov data."})
+    return JSONResponse({"ok":True,"status":changed["status"]})
+
+
+@app.post('/projects/{project_id}/github/board/refresh')
+def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,manage=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not link or p.status=='archived':
+        return JSONResponse({"ok":False,"error":"Projekt není připojen nebo je archivovaný."},status_code=409)
+    now=datetime.utcnow()
+    # Protect API quota; visible board polling is at most once per 5 minutes.
+    if link.last_synced_at and (now-link.last_synced_at).total_seconds()<300 and body.get("force") is not True:
+        return JSONResponse({"ok":True,"refreshed":False})
+    if body.get("force") is True and link.updated_at and (now-link.updated_at).total_seconds()<15:
+        return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
+    private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
+    repo=link.repository_full_name
+    try:
+        allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
+        with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
+            snap=reader.snapshot(repo,allowed)
+        if snap.get("private") and not private_mode:
+            raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
+        upsert_snapshot(db,p.id,u.id,snap)
+        return JSONResponse({"ok":True,"refreshed":True})
+    except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
+        db.rollback()
+        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
 
 
 @app.post('/projects/{project_id}/github/sync')

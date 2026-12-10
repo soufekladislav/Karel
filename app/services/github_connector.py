@@ -16,8 +16,12 @@ import httpx
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 API_ROOT = "https://api.github.com"
 GRAPHQL_URL = "https://api.github.com/graphql"
-MAX_ISSUES = 200
-MAX_PRS = 100
+MAX_ISSUES = 2000
+MAX_PRS = 1000
+MAX_PROJECTS = 100
+MAX_PROJECT_ITEMS = 2000
+MAX_MILESTONES = 500
+MAX_RELEASES = 500
 MAX_TREE = 750
 MAX_DOC_FILES = 3
 MAX_DOC_BYTES = 48 * 1024
@@ -113,16 +117,18 @@ def _pull(item):
     return result
 
 PROJECTS_QUERY = """
-query($owner:String!, $name:String!) {
+query($owner:String!, $name:String!, $cursor:String) {
   repository(owner:$owner, name:$name) {
-    projectsV2(first:10) {
+    projectsV2(first:10, after:$cursor) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         id number title url
         items(first:100) {
-          pageInfo { hasNextPage }
+          pageInfo { hasNextPage endCursor }
           nodes {
             id
             content {
+              __typename
               ... on Issue { number title repository { nameWithOwner } }
               ... on PullRequest { number title repository { nameWithOwner } }
             }
@@ -145,6 +151,48 @@ query($owner:String!, $name:String!) {
     }
   }
 }
+"""
+
+PROJECT_ITEMS_QUERY = """
+query($id:ID!, $cursor:String) {
+  node(id:$id) { ... on ProjectV2 {
+    items(first:100,after:$cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id content { __typename ... on Issue { number title repository { nameWithOwner } } }
+        fieldValues(first:20) { nodes {
+          ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+          ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+          ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
+        } }
+      }
+    }
+  } }
+}
+"""
+
+# An issue can belong to a user/organization Project that is not linked
+# directly from the repository. Discover those memberships from the Issue.
+ISSUE_PROJECTS_FIELDS = """
+  pageInfo { hasNextPage endCursor }
+  nodes { id project { id number title url }
+    status:fieldValueByName(name:"Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+    stav:fieldValueByName(name:"Stav") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+  }
+"""
+ISSUE_PROJECTS_QUERY = """
+query($ids:[ID!]!) { nodes(ids:$ids) { ... on Issue {
+  id number title repository { nameWithOwner }
+  projectItems(first:20,includeArchived:false) {
+""" + ISSUE_PROJECTS_FIELDS + """
+  }
+} } }
+"""
+ISSUE_PROJECTS_MORE_QUERY = """
+query($id:ID!, $cursor:String) { node(id:$id) { ... on Issue {
+  projectItems(first:100,after:$cursor,includeArchived:false) {
+""" + ISSUE_PROJECTS_FIELDS + """
+  }
+} } }
 """
 
 class GitHubReader:
@@ -300,40 +348,159 @@ class GitHubReader:
 
         projects = []
         project_status = "requires_token" if not self.token else "unavailable"
+        projects_partial = False
         if self.token:
-            gql = self._request("POST", "graphql", data={"query": PROJECTS_QUERY,
-                        "variables": {"owner": repo.split("/")[0], "name": repo.split("/")[1]}},
-                        optional=True)
+            # Fetch every page of linked Projects and their items up to explicit
+            # safety bounds. A missing cursor or denied later page is not complete.
+            cursor = None
             try:
-                if gql and not gql.get("errors"):
-                    nodes = gql["data"]["repository"]["projectsV2"]["nodes"]
-                    for p in (nodes or [])[:10]:
+                while len(projects) < MAX_PROJECTS:
+                    gql = self._request("POST", "graphql", data={"query": PROJECTS_QUERY,
+                        "variables": {"owner": repo.split("/")[0], "name": repo.split("/")[1], "cursor": cursor}}, optional=True)
+                    if not gql or gql.get("errors"):
+                        projects_partial = bool(projects)
+                        break
+                    connection = gql["data"]["repository"]["projectsV2"]
+                    for p in (connection.get("nodes") or [])[:MAX_PROJECTS-len(projects)]:
                         items = []
-                        for item in ((p.get("items") or {}).get("nodes") or [])[:100]:
-                            content = item.get("content") or {}
-                            fields = {}
-                            for field in ((item.get("fieldValues") or {}).get("nodes") or []):
-                                if field and field.get("field") and field["field"].get("name"):
-                                    fields[_short(field["field"]["name"], 60)] = field.get("name", field.get("date", field.get("number")))
-                            items.append({"id": item.get("id"), "number": content.get("number"),
-                                "title": _short(content.get("title"), 250), "repository": (content.get("repository") or {}).get("nameWithOwner"),
-                                "fields": fields})
-                        projects.append({"id": p.get("id"), "number": p.get("number"),
-                            "title": _short(p.get("title"), 200), "url": p.get("url"),
-                            "items": items,
-                            "partial": bool((p.get("items") or {}).get("pageInfo", {}).get("hasNextPage"))})
+                        conn = p.get("items") or {}
+                        item_cursor = None
+                        partial = False
+                        while True:
+                            for item in (conn.get("nodes") or [])[:MAX_PROJECT_ITEMS-len(items)]:
+                                content = item.get("content") or {}
+                                # Don't treat a PR or draft issue as a repository Issue.
+                                if content.get("__typename") not in (None, "Issue"):
+                                    continue
+                                fields = {}
+                                for field in ((item.get("fieldValues") or {}).get("nodes") or []):
+                                    if field and field.get("field") and field["field"].get("name"):
+                                        fields[_short(field["field"]["name"], 60)] = field.get("name", field.get("date", field.get("number")))
+                                items.append({"id": item.get("id"), "number": content.get("number"),
+                                    "title": _short(content.get("title"), 250), "repository": (content.get("repository") or {}).get("nameWithOwner"),
+                                    "fields": fields})
+                            page = conn.get("pageInfo") or {}
+                            if not page.get("hasNextPage"):
+                                break
+                            new_cursor = page.get("endCursor")
+                            if not new_cursor or new_cursor == item_cursor or len(items)>=MAX_PROJECT_ITEMS:
+                                partial = True
+                                break
+                            item_cursor = new_cursor
+                            more = self._request("POST", "graphql", data={"query": PROJECT_ITEMS_QUERY,
+                                "variables":{"id":p.get("id"),"cursor":item_cursor}}, optional=True)
+                            if not more or more.get("errors") or not (more.get("data") or {}).get("node"):
+                                partial = True
+                                break
+                            conn = more["data"]["node"].get("items") or {}
+                        projects.append({"id":p.get("id"),"number":p.get("number"),
+                            "title":_short(p.get("title"),200),"url":p.get("url"),
+                            "items":items,"partial":partial})
                     project_status = "ok"
+                    page = connection.get("pageInfo") or {}
+                    if not page.get("hasNextPage"):
+                        break
+                    new_cursor = page.get("endCursor")
+                    if not new_cursor or new_cursor == cursor or len(projects)>=MAX_PROJECTS:
+                        projects_partial = True
+                        break
+                    cursor = new_cursor
             except (KeyError, TypeError, AttributeError):
                 project_status = "unavailable"
+                projects_partial = bool(projects)
 
-        milestones_raw = self._request("GET", path + "/milestones", params={"state":"all","per_page":100}, optional=True)
-        releases_raw = self._request("GET", path + "/releases", params={"per_page":50}, optional=True)
+        # Include project memberships even if the repository itself has no
+        # linked Project. Only target-repository Issues enter the snapshot.
+        if self.token:
+            boards={p["id"]:p for p in projects if p.get("id")}
+            ids=[i["node_id"] for i in issues if i.get("node_id")]
+            issue_map={i["node_id"]:i for i in issues if i.get("node_id")}
+            membership_ok=True
+            for offset in range(0,len(ids),40):
+                batch=ids[offset:offset+40]
+                result=self._request("POST","graphql",data={"query":ISSUE_PROJECTS_QUERY,"variables":{"ids":batch}},optional=True)
+                nodes=((result or {}).get("data") or {}).get("nodes")
+                if not isinstance(nodes,list) or (result or {}).get("errors"):
+                    membership_ok=False
+                    break
+                seen=set()
+                for node in nodes:
+                    if not node or node.get("id") not in batch or str((node.get("repository") or {}).get("nameWithOwner") or "").casefold()!=repo.casefold():
+                        membership_ok=False
+                        continue
+                    uid=node["id"]
+                    seen.add(uid)
+                    conn=node.get("projectItems")
+                    if not isinstance(conn,dict):
+                        membership_ok=False
+                        continue
+                    cursor=None
+                    for _page in range(20):
+                        for item in conn.get("nodes") or []:
+                            if not item or not item.get("id"):
+                                continue
+                            p=item.get("project") or {}
+                            pid=p.get("id")
+                            if not pid:
+                                membership_ok=False
+                                continue
+                            if pid not in boards:
+                                if len(boards)>=MAX_PROJECTS:
+                                    membership_ok=False
+                                    continue
+                                boards[pid]={"id":pid,"number":p.get("number"),"title":_short(p.get("title"),200),"url":p.get("url"),"items":[],"partial":False}
+                            board=boards[pid]
+                            if any(x.get("id")==item["id"] for x in board["items"]):
+                                continue
+                            if len(board["items"])>=MAX_PROJECT_ITEMS:
+                                board["partial"]=True
+                                membership_ok=False
+                                continue
+                            fields={}
+                            for key,name in (("status","Status"),("stav","Stav")):
+                                if (item.get(key) or {}).get("name"):
+                                    fields[name]=item[key]["name"]
+                            board["items"].append({"id":item["id"],"number":issue_map[uid]["number"],"title":issue_map[uid]["title"],"repository":repo,"fields":fields})
+                        page=conn.get("pageInfo") or {}
+                        if not page.get("hasNextPage"):
+                            break
+                        nxt=page.get("endCursor")
+                        if not nxt or nxt==cursor:
+                            membership_ok=False
+                            break
+                        cursor=nxt
+                        more=self._request("POST","graphql",data={"query":ISSUE_PROJECTS_MORE_QUERY,"variables":{"id":uid,"cursor":cursor}},optional=True)
+                        conn=(((more or {}).get("data") or {}).get("node") or {}).get("projectItems")
+                        if not isinstance(conn,dict) or (more or {}).get("errors"):
+                            membership_ok=False
+                            break
+                    else:
+                        membership_ok=False
+                if seen!=set(batch):
+                    membership_ok=False
+            projects=list(boards.values())
+            # A denied membership read must not masquerade as an empty board.
+            if membership_ok and ids:
+                project_status="ok"
+            if not membership_ok:
+                projects_partial=True
+            for board in projects:
+                board["items"]=[i for i in board["items"] if str(i.get("repository") or "").casefold()==repo.casefold()]
+
+        def optional_pages(endpoint, state=None, limit=500):
+            try:
+                return self.pages(endpoint, state=state, limit=limit)
+            except GitHubSyncError:
+                return None
+
+        milestones_raw = optional_pages(path + "/milestones", state="all", limit=MAX_MILESTONES)
+        releases_raw = optional_pages(path + "/releases", limit=MAX_RELEASES)
         milestones = [{"number": m.get("number"),"title": _short(m.get("title"),120),
             "state": m.get("state"),"due_on": m.get("due_on"),"open_issues":m.get("open_issues"),
-            "closed_issues":m.get("closed_issues")} for m in milestones_raw[:100]] if isinstance(milestones_raw,list) else []
+            "closed_issues":m.get("closed_issues")} for m in milestones_raw] if isinstance(milestones_raw,list) else []
         releases = [{"id": x.get("id"),"tag_name":_short(x.get("tag_name"),120),"name":_short(x.get("name"),120),
             "published_at":x.get("published_at"),"draft":bool(x.get("draft")),"prerelease":bool(x.get("prerelease"))}
-            for x in releases_raw[:50] if not x.get("draft")] if isinstance(releases_raw,list) else []
+            for x in releases_raw if not x.get("draft")] if isinstance(releases_raw,list) else []
         return {
             "milestones_available": isinstance(milestones_raw,list),
             "releases_available": isinstance(releases_raw,list),
@@ -356,6 +523,9 @@ class GitHubReader:
             },
             "partial": {"issues": len(issues_all) >= MAX_ISSUES,
                         "prs": len(pulls) >= MAX_PRS,
+                        "projects": projects_partial or any(p.get("partial") for p in projects),
+                        "milestones": isinstance(milestones_raw,list) and len(milestones_raw)>=MAX_MILESTONES,
+                        "releases": isinstance(releases_raw,list) and len(releases_raw)>=MAX_RELEASES,
                         "tree": bool((tree_data or {}).get("truncated")) or len(paths) > MAX_TREE},
             "issues": issues, "pull_requests": pulls,
             "projects_v2": projects, "projects_v2_status": project_status,
