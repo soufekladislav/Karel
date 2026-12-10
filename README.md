@@ -1,9 +1,11 @@
 # Karel – projektový manažer a orchestrátor vývoje
 
+> Aktuální návrh GitHub pracovního prostoru a centrálního chatu: [nasazení a rozsah](docs/GITHUB_WORKSPACE_CENTRAL_CHAT.md).
+
 > **Společná architektura Fresh Crackers (9. 12. 2026):** [FRESH-ARCHITECTURE.md](FRESH-ARCHITECTURE.md) – cílový standard a role tohoto projektu; má přednost před historickými návrhy architektury. Starší dokumentace zůstává evidencí dosavadního stavu.
 
 
-**Aktuální vývojová verze v GitHub `main`: `2.0.0-alpha.38-action-chat`.**
+**Aktuální vývojová verze v GitHub `main`: `2.0.0-alpha.39-central-workspace`.**
 Základní repozitář: [soufekladislav/Karel](https://github.com/soufekladislav/Karel).
 
 **Oprava starých formulářů (20. 11. 2026):** WordPress Fresh Core `manifest.json` vložený i do staršího formuláře „Manifest projektu / aplikace“ je bezpečně rozpoznán a předán `/fresh-core/manifest-connect`. Zapisuje se pouze šifrovaná URL a ověřené READ údaje. Po úspěchu nebo chybě se uživatel vrací na `?view=website#fresh-core-pripojeni`, nikoli do chatu. Obecné manifesty jiných aplikací nadále používají původní cestu. Podrobnosti v [Issue #19](https://github.com/soufekladislav/Karel/issues/19).
