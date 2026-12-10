@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block pageclass %}project-page project-v2{% endblock %}
 {% block content %}
-<div class="project-app {% if view != 'chat' %}with-context-chat{% endif %}{% if view == 'development' %} pipeline-view{% endif %}">
+<div class="project-app{% if view == 'development' %} pipeline-view{% endif %}">
 
   <section class="project-content">
     {% if notice %}<div class="project-alert ok">{{ notice }}{% if notice_url %} <a class="result-link" href="{{ notice_url }}">{{ notice_label }} →</a>{% endif %}</div>{% endif %}

@@ -1,0 +1,71 @@
+/* Canonical authenticated workspace. Document owns vertical scroll; no
+   height-constrained content columns. Keep sidebar and chat independent. */
+:root{--karel-sidebar-width:235px;--karel-workspace-max:1240px;--karel-workspace-gutter:clamp(20px,3vw,40px)}
+html{overflow-y:auto;scrollbar-gutter:stable}
+body{overflow:visible}
+.page.with-global-sidebar,.page.project-page.project-v2.with-global-sidebar{
+  margin-left:var(--karel-sidebar-width)!important;margin-right:0!important;
+  width:auto!important;max-width:none!important;min-width:0!important;
+  height:auto!important;min-height:100dvh!important;max-height:none!important;
+  overflow:visible!important;padding:0!important;background:var(--paper)
+}
+.page.project-page .project-app,.page.project-page .project-app.with-context-chat,
+.page.project-page .project-content,.page.project-page .project-app.pipeline-view .project-content{
+  display:block!important;width:auto!important;max-width:none!important;min-width:0!important;
+  height:auto!important;min-height:0!important;max-height:none!important;
+  overflow:visible!important;grid-template-columns:none!important;margin:0!important;
+  padding:0!important;overscroll-behavior:auto!important;background:transparent
+}
+.page.with-global-sidebar>.container,.page.with-global-sidebar .project-content>.container,
+.page.with-global-sidebar .project-content>.content-view,
+.page.project-page .project-app.pipeline-view .content-view{
+  box-sizing:border-box;width:100%!important;max-width:var(--karel-workspace-max)!important;
+  min-width:0!important;margin:0 auto!important;padding:28px var(--karel-workspace-gutter) 90px!important;
+  height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important
+}
+.page.with-global-sidebar>.container.narrow{max-width:var(--karel-workspace-max)!important}
+.page.with-global-sidebar h1,.page.with-global-sidebar .hero-row h1,
+.page.with-global-sidebar .view-head h2,.page.with-global-sidebar .karel-page-heading h1{
+  font-size:var(--fc-type-h1)!important;line-height:1.25!important;font-weight:650!important;margin:0 0 8px
+}
+.page.with-global-sidebar .view-head,.page.with-global-sidebar .hero-row,.page.with-global-sidebar .karel-page-heading{
+  margin:0 0 18px;gap:12px;flex-wrap:wrap
+}
+.page.with-global-sidebar .view-head p,.page.with-global-sidebar .hero-row p{margin:0;color:#526052}
+.page.with-global-sidebar .card,.page.with-global-sidebar .dev-panel{box-shadow:none}
+.page.with-global-sidebar .fresh-detail-body,.page.with-global-sidebar .dev-document{min-width:0;overflow-wrap:anywhere}
+.page.with-global-sidebar .dev-document{font-size:14px;line-height:1.65;margin-top:12px}
+.page.with-global-sidebar .dev-document pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f2;border-radius:8px;padding:12px}
+.page.with-global-sidebar .dev-document h3,.page.with-global-sidebar .dev-document h4{margin:14px 0 6px}
+.page.with-global-sidebar .dev-document p{margin:6px 0 12px}
+.page.with-global-sidebar .dev-kanban{max-width:100%;overflow-x:auto}
+.page.with-global-sidebar .dev-kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.karel-navigation{height:100dvh!important;max-height:100dvh!important;width:var(--karel-sidebar-width)!important;box-sizing:border-box}
+.karel-assistant-drawer{font-size:14px;line-height:1.55}
+#karel-fresh-chat-container>.karel-chat-notice{margin:12px;padding:14px;overflow-wrap:anywhere;border:1px solid #dfe6d7;border-radius:10px;background:#fafcf7}
+#karel-fresh-chat-container>.karel-chat-notice p{margin:0 0 10px}
+#karel-fresh-chat-container>.karel-chat-notice button{margin:0 8px 8px 0}
+@media(max-width:760px){
+  html{scrollbar-gutter:auto}
+  .page.with-global-sidebar,.page.project-page.project-v2.with-global-sidebar{margin-left:0!important;padding-top:52px!important}
+  .page.with-global-sidebar>.container,.page.with-global-sidebar .project-content>.container,
+  .page.with-global-sidebar .project-content>.content-view,.page.project-page .project-app.pipeline-view .content-view{padding:18px 14px 90px!important}
+  .karel-navigation.navigation-open{width:min(290px,86vw)!important;height:auto!important;max-height:calc(100dvh - 52px)!important}
+  .page.with-global-sidebar .view-head,.page.with-global-sidebar .hero-row{align-items:flex-start}
+  .page.with-global-sidebar .dev-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page.with-global-sidebar .form-grid.cols2{grid-template-columns:1fr}
+  .page.with-global-sidebar .system-list div{overflow-wrap:anywhere}
+}
+
+.karel-assistant-launcher[hidden]{display:none!important}
+.karel-chat-admin-link{display:block;color:#526b12;font-size:12px;margin-top:5px;text-decoration:underline}
+#karel-fresh-chat-container>.karel-chat-notice strong{display:block;margin-bottom:8px;font-size:15px}
+#karel-fresh-chat-container>.karel-chat-notice .btn{font-size:13px;margin:0 6px 6px 0}
+.karel-assistant-drawer{position:fixed;right:24px;bottom:22px;max-width:calc(100vw - 24px)}
+@media(max-width:767px){
+ .karel-floating-assistant{right:12px;bottom:14px}
+ .karel-assistant-drawer{position:fixed;inset:0 0 auto 0;width:100%!important;max-width:100%;height:100dvh;min-height:0;max-height:100dvh;border-radius:0}
+ .karel-assistant-drawer-head{padding-top:max(12px,env(safe-area-inset-top))}
+ .karel-chat-resize{display:none!important}
+ .karel-assistant-selection select{font-size:16px}
+}

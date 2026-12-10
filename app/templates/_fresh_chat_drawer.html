@@ -1,6 +1,6 @@
 {# Central connector owns the chat; Karel supplies only a project selector and host shell. #}
 <div class="karel-floating-assistant" id="karel-fresh-chat-host"
-     data-configured="{{ '1' if fresh_chat_pilot else '0' }}" data-app-code="{{ fresh_chat_app_code }}" data-module="{{ view|default('portfolio', true) }}">
+     data-configured="{{ '1' if fresh_chat_pilot else '0' }}" data-activation-error="{{ fresh_chat_activation_error or '' }}" data-admin="{{ '1' if fresh_chat_admin else '0' }}" data-app-code="{{ fresh_chat_app_code }}" data-module="{{ view|default('portfolio', true) }}">
   <button type="button" class="karel-assistant-launcher" id="karel-fresh-chat-launcher"
           aria-controls="karel-fresh-chat-drawer" aria-expanded="false">
     <img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="" width="35" height="35">
@@ -21,10 +21,10 @@
         <option value="{{ entry.id }}" {% set active_project = navigation_project|default(project|default(none)) %}{% if active_project and entry.id == active_project.id %}selected{% endif %}>{{ entry.name }}</option>
         {% endfor %}
       </select>
-      <small>Projektový kontext · změny zatím prováděj v rozhraní projektu.</small>
+      <small>Projektový kontext · změny zatím prováděj v rozhraní projektu.</small>{% if fresh_chat_admin %}<a class="karel-chat-admin-link" href="/admin#integrations">Stav připojení</a>{% endif %}
     </div>
     <div id="karel-fresh-chat-container" style="flex:1;min-height:0;min-width:0;overflow:hidden" aria-live="polite"></div>
   </section>
 </div>
-<script src="https://chat.freshcrackers.cz/static/fresh-chat-connector.js" defer></script>
-<script src="/static/karel-fresh-chat.js?v=2" defer></script>
+<script src="https://chat.freshcrackers.cz/static/fresh-chat-connector.js?v=host-errors-1" defer></script>
+<script src="/static/karel-fresh-chat.js?v=3" defer></script>

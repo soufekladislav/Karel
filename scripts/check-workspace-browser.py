@@ -1,0 +1,132 @@
+"""Browser acceptance of shared layout against a real local Karel ASGI app.
+
+No production credentials, no external API calls. Synthetic project data only.
+Run: pip install playwright; python -m playwright install chromium;
+     python scripts/check-workspace-browser.py
+"""
+import os
+import sys
+import json
+import tempfile
+import threading
+import time
+from pathlib import Path
+from datetime import datetime
+import urllib.request
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        origin="http://127.0.0.1:8765"
+        os.environ.update(APP_URL=origin,KAREL_ENV="development",SESSION_HTTPS_ONLY="false",
+            APP_SECRET="browser-acceptance-test-only-0123456789",DATABASE_URL="sqlite:///"+tmp+"/test.db",
+            ADMIN_EMAIL="qa@example.invalid",ADMIN_PASSWORD="test-only-password",ADMIN_NAME="QA Admin",
+            SUPERADMIN_EMAIL="qa@example.invalid",KAREL_FRESH_CHAT_ENABLED="false",GITHUB_ALLOWED_OWNERS="",
+            GITHUB_READ_TOKEN="",FRESH_AI_ENGINE_API_KEY="")
+        from app.main import app
+        from app.database import SessionLocal
+        from app.models import User,Project,ProjectMemory,GitHubRepoLink,Task
+        from sqlalchemy import select
+        import uvicorn
+        from playwright.sync_api import sync_playwright
+        with SessionLocal() as db:
+            user=db.scalar(select(User).where(User.email=="qa@example.invalid"))
+            p=Project(owner_id=user.id,name="Karel QA",description="Test rozložení")
+            wp=Project(owner_id=user.id,name="WordPress QA")
+            general=Project(owner_id=user.id,name="Obecný projekt QA")
+            db.add_all([p,wp,general]);db.flush()
+            ids=[p.id,wp.id,general.id]
+            for project,kind in ((p,"Vývoj aplikace / GitHub"),(wp,"WordPress / WooCommerce"),(general,"Jiný digitální projekt")):
+                db.add(ProjectMemory(project_id=project.id,kind="project_type",title="Typ",content=kind))
+            db.add(ProjectMemory(project_id=p.id,kind="business_goal",title="Cíl",content="Ověření jednotného rozhraní."))
+            db.add(GitHubRepoLink(project_id=p.id,repository_full_name="demo/Karel",
+                last_synced_at=datetime.utcnow(),snapshot_json=json.dumps({
+                    "repository":"demo/Karel","description":"Testovací repozitář",
+                    "source_commit_sha":"a"*40,"fetched_at":"2026-01-01T10:00:00Z",
+                    "counts":{"open_issues":20,"issues_loaded":20,"prs_loaded":0,"projects_loaded":0,"workflow_runs":0},
+                    "pull_requests":[],"projects_v2":[],"workflow_runs":[],"milestones":[],"releases":[],
+                    "issues":[{"number":n,"title":"Testovací úkol "+str(n),"state":"open",
+                    "body_excerpt":"Podrobnosti testu"} for n in range(1,21)],
+                    "documentation_excerpts":[{"path":"README.md","excerpt":"# Technický popis\n\n"+("Dlouhý dokument pro test scrollování.\n\n"*70)}],
+                    "partial":{"projects":True},"projects_v2_status":"unavailable"})))
+            db.add(Task(project_id=general.id,title="Testovací úkol",status="todo"))
+            db.commit()
+        server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=8765,log_level="warning"))
+        thread=threading.Thread(target=server.run,daemon=True);thread.start()
+        try:
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(origin+"/healthz",timeout=1) as res:
+                        if res.status==200:break
+                except OSError:time.sleep(.1)
+            else:raise RuntimeError("Local app did not start")
+            errors=[]
+            output=ROOT/"qa-artifacts";output.mkdir(exist_ok=True)
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch()
+                for w,h in ((1440,900),(375,812)):
+                    context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=1)
+                    context.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
+                    page=context.new_page()
+                    page_errors=[]
+                    page.on("pageerror",lambda exc:page_errors.append(str(exc)))
+                    page.goto(origin+"/login",wait_until="domcontentloaded")
+                    page.locator("input[name=email]").fill("qa@example.invalid")
+                    page.locator("input[name=password]").fill("test-only-password")
+                    page.locator("button[type=submit]").first.click()
+                    page.wait_for_url(origin+"/")
+                    routes=[("portfolio","/"),("library","/library"),("settings","/settings"),
+                            ("account","/account"),("admin","/admin"),("import","/github/import")]
+                    routes += [("github-"+v,f"/projects/{ids[0]}?view={v}") for v in
+                               ("development","docs","tasks","testing","releases","manage","settings","files","history","components","outputs","chat")]
+                    routes += [("github-source",f"/projects/{ids[0]}/github")]
+                    routes += [("wp-"+v,f"/projects/{ids[1]}?view={v}") for v in ("development","docs","tasks","website","testing","manage")]
+                    routes += [("general-"+v,f"/projects/{ids[2]}?view={v}") for v in ("development","docs","tasks","testing")]
+                    for label,path in routes:
+                        try:
+                            page_errors.clear()
+                            response=page.goto(origin+path,wait_until="domcontentloaded")
+                            assert response and response.status==200, "HTTP "+str(response.status if response else "none")
+                            assert page.locator("#karel-navigation").count()==1,"Duplicate/missing shared navigation"
+                            assert page.locator("main.page").count()==1,"Missing page"
+                            metrics=page.evaluate("""() => ({
+                              width:document.documentElement.clientWidth,
+                              scrollWidth:document.documentElement.scrollWidth,
+                              content:[...document.querySelectorAll('main.page,.project-app,.project-content,.content-view')].map(e=>[e.className,getComputedStyle(e).overflowY]),
+                              side:document.querySelector('#karel-navigation').getBoundingClientRect().width
+                            })""")
+                            assert metrics["scrollWidth"]<=metrics["width"]+2, "Horizontal overflow "+str(metrics)
+                            assert all(v=="visible" for _,v in metrics["content"]), "Nested scroll "+str(metrics)
+                            assert not page_errors, "Browser JS error "+str(page_errors)
+                            if label=="github-docs":
+                                page.locator(".dev-panel details").last.locator("summary").click()
+                                page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+                                assert page.evaluate("window.scrollY")>0,"Document does not scroll"
+                                assert page.locator(".dev-document h3").count()>0,"Markdown headings not rendered"
+                                page.screenshot(path=str(output/f"{w}-docs.png"))
+                            if label in ("github-development","github-tasks","admin","library"):
+                                page.screenshot(path=str(output/f"{w}-{label}.png"))
+                        except Exception as exc:
+                            errors.append(f"{w} {label}: {exc}")
+                    # Confirm the disabled state is actionable, not a blank drawer.
+                    page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
+                    page.locator("#karel-fresh-chat-launcher").click()
+                    assert page.locator(".karel-chat-notice").is_visible()
+                    assert "vypnutý" in page.locator(".karel-chat-notice").inner_text()
+                    page.locator("#karel-fresh-chat-close").click()
+                    assert not page.locator("#karel-fresh-chat-drawer").is_visible()
+                    if w==375:
+                        page.locator("#karel-menu-toggle").click()
+                        assert page.locator("#karel-navigation").is_visible()
+                        page.locator("#karel-menu-toggle").click()
+                    context.close()
+                browser.close()
+            if errors:raise AssertionError("\n".join(errors))
+            print("Browser acceptance passed: 29 routes × desktop/mobile, scroll and Chat disabled state")
+        finally:
+            server.should_exit=True
+            thread.join(timeout=10)
+if __name__=="__main__":
+    main()
