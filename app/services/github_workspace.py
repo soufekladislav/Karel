@@ -31,7 +31,7 @@ def workspace(link):
         raw = next(iter(choices)) if len(choices)==1 else ""
         lane = "done" if row["state"]=="closed" else STATUS.get(raw,"backlog")
         if lane=="done" and row["state"]!="closed":
-            lane="testing"  # open issue is not verified done
+            lane="backlog"  # contradictory status is not evidence of testing/done
         issue = dict(row, url=base+"/issues/"+str(number), lane=lane,
                      board_status=raw if len(choices)==1 else ("Rozpor stavů" if choices else ""),
                      milestone_key=str(row.get("milestone_number") or row.get("milestone") or ""))
