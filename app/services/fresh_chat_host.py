@@ -109,6 +109,9 @@ SESSION_ERRORS={
     "Aplikace neposkytla revizi oprávnění.":"context_invalid",
     "Aplikace nepotvrdila rozsah pracovních dat.":"context_invalid",
     "Identita již není propojena.":"identity_failed",
+    "Účet je deaktivován.":"identity_failed",
+    "Neplatná embed relace.":"context_invalid",
+    "Neplatná reference kontextu.":"context_invalid",
 }
 def remote_error(path,status,message):
     if path=="/v1/embed/sessions":
@@ -253,7 +256,7 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "github_snapshot_available":board["available"],"github_snapshot_partial":board["partial"],
         "github_snapshot_time":board["fetched_at"],
         "reusable_components": context_catalog(),
-        "account_library": [{"title":i.title[:120],"category":i.category[:80]} for i in own_library],
+        "account_library": [{"title":str(i.title or "")[:120],"category":str(i.category or "")[:80]} for i in own_library],
         "library_url": "/library",
         "work_api": "read-only; no writes or deployment"
     }
