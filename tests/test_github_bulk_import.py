@@ -78,7 +78,7 @@ class BulkImportDbTests(unittest.TestCase):
         self.assertEqual(self.db.scalar(select(func.count(GitHubRepoLink.id))), 2)
         self.assertEqual(self.db.get(Project, self.original_id).description,
                          'Původní zadání se musí zachovat.')
-        self.assertEqual(self.db.scalar(select(func.count(Chat.id))), 1)
+        self.assertEqual(self.db.scalar(select(func.count(Chat.id))), 0)  # Central Chat: import never creates a local AI thread.
 
         plan2 = prepare_import_plan(self.db, self.user_id, self.repos())
         self.assertEqual([p['action'] for p in plan2], ['linked', 'linked'])
