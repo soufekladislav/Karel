@@ -11,7 +11,7 @@ import httpx
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from sqlalchemy import select, inspect, text, func
-from ..config import settings
+from ..config import settings, BASE_DIR
 from ..models import GitHubRepoLink, Project, User
 from ..database import Base
 from . import integration_health, fresh_chat_host
@@ -162,9 +162,53 @@ def latest(now=None):
     except (OSError,ValueError,TypeError,KeyError,AttributeError):
         return {"state":"not_collected"}
 
+def engine_feedback(now=None):
+    """Fixed sibling path on the production Exon account, no network keys.
+    Staging and tenants cannot use this as a cross-environment data source.
+    """
+    now=now or now_utc()
+    if settings.app_url!="https://ai-coder.freshcrackers.cz":
+        return {"state":"not_applicable"}
+    directory=BASE_DIR.parent/"aiengine.freshcrackers.cz"/".fresh-ops"
+    path=directory/"health-summary.json"
+    codes={"ai-engine","ema","linda","boban","eda","karel","viki","fresh-chat"}
+    states={"ok","partial","stale","expired","not_collected","unavailable","disabled","root_missing","configuration_error","unknown","not_found","not_available"}
+    try:
+        if directory.is_symlink() or path.is_symlink() or path.stat().st_size>32768:
+            return {"state":"unavailable"}
+        data=json.loads(path.read_text(encoding="utf-8"))
+        stamp=datetime.fromisoformat(data["generated_at"])
+        if data.get("schema")!="fresh.internal.health.v1" or not stamp.tzinfo:
+            return {"state":"unavailable"}
+        age=(now-stamp).total_seconds()
+        if age<0 or age>1800:return {"state":"stale","generated_at":stamp.isoformat()}
+        rows=[]
+        for item in data.get("apps",[])[:8]:
+            if not isinstance(item,dict) or item.get("app") not in codes:continue
+            row={"app":item["app"]}
+            for key in ("state","database_state","log_state"):
+                v=item.get(key)
+                row[key]=v if isinstance(v,str) and v in states else "unknown"
+            for key in ("database_error_count_sample","error_count_sample","undated_error_count_sample"):
+                v=item.get(key)
+                row[key]=v if type(v) is int and 0<=v<=1000000 else None
+            try:
+                checked=datetime.fromisoformat(item["last_collected_at"])
+                row["last_collected_at"]=checked.isoformat() if checked.tzinfo else None
+                if not checked.tzinfo or not 0<=(now-checked).total_seconds()<=900:
+                    row["state"]="stale"
+            except (TypeError,KeyError,ValueError):row["last_collected_at"]=None
+            rows.append(row)
+        return {"state":"available","generated_at":stamp.isoformat(),"apps":rows,
+                "coverage":"bounded collector samples, not live end-to-end feature tests"}
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return {"state":"not_collected"}
+
+
 def chat_summary():
     row=latest()
     return {"state":row.get("state"),"generated_at":row.get("generated_at"),
             "findings":[{"code":c,"next_step":FINDINGS[c]} for c in row.get("findings",[]) if c in FINDINGS],
             "integrations":row.get("integrations",{}),"github":row.get("github",{}),
+            "engine_feedback":engine_feedback(),
             "repair_policy":"proposal_only; no autonomous production changes"}
