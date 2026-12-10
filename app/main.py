@@ -56,6 +56,7 @@ from .services import fresh_key, fresh_chat_host
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
+from .services.github_workspace import workspace as github_workspace
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
 from .services.workflow import get_stages, alerts as workflow_alerts, context as workflow_context, STATUSES as STAGE_STATUSES
@@ -693,6 +694,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
         github_status=github_status,github_link=github_link,project_focus=project_focus,
         project_goal_preview=project_goal_preview,project_scope_preview=project_scope_preview,project_has_activity=project_has_activity,
         project_mode=project_mode_name,project_journey=project_journey,
+        gh_workspace=github_workspace(github_link),
         project_timeline=project_timeline,pending_schedule=pending_schedule,timeline_sync=timeline_sync,
         website_url=website_url,core_state=core_state,
         can_import_portfolio=is_superadmin(u),
