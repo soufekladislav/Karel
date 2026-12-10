@@ -35,12 +35,27 @@
   {% elif view == 'tasks' %}
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
-    <p class="dev-source">Stavy z dostupných Projects v2; bez ověřeného stavu je otevřené Issue v backlogu. Změny zatím přímo v GitHubu.</p>
-    <div class="dev-kanban" aria-label="Kanban GitHub Issues">
-      {% for lane in gh_workspace.lanes %}<section class="dev-lane"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
-        {% for i in lane['items'] %}<a class="dev-issue" data-milestone="{{ i.milestone_key or '__none' }}" href="{{ i.url }}" target="_blank" rel="noopener noreferrer"><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small>{{ i.board_status }}</small>{% endif %}</a>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
+    <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>
+      {% if github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">Synchronizovat GitHub</button>{% endif %}</div>
+    {% if not github_can_move %}<p class="dev-source">Přesuny vyžadují povolený zápisový konektor GitHub Projects (správce účtu).</p>{% endif %}
+    {% if gh_workspace.projects_status != 'ok' or not gh_workspace.boards %}<p class="dev-source">GitHub Projects v2 zatím není dostupný nebo není připojený k repozitáři. Obnov data a ověř oprávnění.</p>{% endif %}
+    <p id="dev-board-message" role="status" aria-live="polite"></p>
+    <div class="dev-kanban" id="dev-kanban" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
+      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
+        {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
+          <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small>{{ i.board_status }}</small>{% endif %}</summary>
+          <div class="dev-issue-detail"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>
+            <p><b>Issue:</b> {{ 'otevřené' if i.state=='open' else 'uzavřené' }}{% if i.state_reason %} · {{ i.state_reason }}{% endif %}</p>
+            {% if i.assignees %}<p><b>Řeší:</b> {{ i.assignees|join(', ') }}</p>{% endif %}
+            {% if i.labels %}<p><b>Štítky:</b> {{ i.labels|join(', ') }}</p>{% endif %}
+            {% if i.updated_at %}<p><b>Aktualizace:</b> {{ i.updated_at[:10] }}</p>{% endif %}
+            {% if github_can_move and i.movable %}<label>Přesunout do <select class="dev-move"><option value="">Vyber stav</option>{% for l in gh_workspace.lanes if l.key!=lane.key %}<option value="{{ l.key }}">{{ l.label }}</option>{% endfor %}</select></label>
+            {% elif github_can_move %}<p>Issue není v právě jednom připojeném GitHub Projectu.</p>{% endif %}
+            <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
+          </div></details>
+        </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>
-    <script>document.getElementById('dev-milestone-filter').addEventListener('change',function(){document.querySelectorAll('.dev-issue').forEach(el=>{el.hidden=!!this.value&&el.dataset.milestone!==this.value;});});</script>
+    <script src="/static/karel-kanban.js?v=1" defer></script>
   {% else %}
     <div class="dev-kpis"><div><small>Produkce · nasazený build</small><strong>Neověřeno</strong></div><div><small>Staging · testovaný build</small><strong>Neověřeno</strong></div></div>
     <section class="dev-panel"><h3>Aktuální a nadcházející release</h3>
