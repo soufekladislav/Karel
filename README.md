@@ -5,7 +5,8 @@
 > **Společná architektura Fresh Crackers (9. 12. 2026):** [FRESH-ARCHITECTURE.md](FRESH-ARCHITECTURE.md) – cílový standard a role tohoto projektu; má přednost před historickými návrhy architektury. Starší dokumentace zůstává evidencí dosavadního stavu.
 
 
-**Aktuální vývojová verze v GitHub `main`: `2.0.0-alpha.39-central-workspace`.**
+**Verze aplikace:** viz `APP_VERSION` v [`app/main.py`](app/main.py); skutečně nasazená verze je dostupná na `/healthz` a v admin konzoli. Číselné verzování MAJOR.MINOR.PATCH jako Fresh Chat a AI Engine; status alpha/pilot je samostatný údaj, ne část čísla.
+Ověření aktualizace: [provozní kontrola](docs/RELEASE_VERIFICATION.md).
 Základní repozitář: [soufekladislav/Karel](https://github.com/soufekladislav/Karel).
 
 **Oprava starých formulářů (20. 11. 2026):** WordPress Fresh Core `manifest.json` vložený i do staršího formuláře „Manifest projektu / aplikace“ je bezpečně rozpoznán a předán `/fresh-core/manifest-connect`. Zapisuje se pouze šifrovaná URL a ověřené READ údaje. Po úspěchu nebo chybě se uživatel vrací na `?view=website#fresh-core-pripojeni`, nikoli do chatu. Obecné manifesty jiných aplikací nadále používají původní cestu. Podrobnosti v [Issue #19](https://github.com/soufekladislav/Karel/issues/19).
