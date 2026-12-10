@@ -408,11 +408,24 @@ def logout(request: Request):
     request.session.clear(); return RedirectResponse('/login',303)
 
 
+def chat_failure(code, status=503, *, record=True):
+    # Stable machine code + safe local explanation only. Never return raw upstream
+    # bodies or credentials. Do not let an ordinary unauthorized project request
+    # overwrite the application's global integration evidence.
+    detail=fresh_chat_host.PAIR_ERRORS.get(code,"Fresh Chat relaci nepotvrdil.")
+    if record:
+        integration_health.record("chat","failed",detail)
+        import logging
+        logging.getLogger("karel.fresh_chat").warning("FreshChatSessionError code=%s",code)
+    return JSONResponse({"error":detail,"code":code},status_code=status)
+
+
 @app.post("/fresh-chat/bootstrap")
 def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get_db)):
     u = current_user(request, db)
-    if not fresh_chat_host.enabled(u):
-        return JSONResponse({"error": "Fresh Chat není povolen."}, status_code=403)
+    activation=fresh_chat_host.activation_error(u)
+    if activation:
+        return chat_failure(activation,403,record=activation in ("disabled","configuration"))
     try:
         context = body.get("context")
         if not isinstance(context, dict) or body.get("mode") != "drawer":
@@ -425,10 +438,10 @@ def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get
         payload = fresh_chat_host.new_session(db, u, project, role, group,
             context.get("module"), body.get("nonce"))
     except (ValueError, TypeError):
-        return JSONResponse({"error": "Pracovní kontext není dostupný."}, status_code=403)
+        return chat_failure("context_invalid",403,record=False)
     except Exception:
         db.rollback()
-        return JSONResponse({"error": "Pracovní relaci nelze připravit."}, status_code=503)
+        return chat_failure("session_prepare")
     try:
         result = fresh_chat_host.post_chat("/v1/embed/sessions", payload)
         grant = result.get("grant")
@@ -438,12 +451,11 @@ def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get
         return JSONResponse({"grant": grant})
     except Exception as exc:
         code=exc.code if isinstance(exc,fresh_chat_host.ChatHostError) else "network" if isinstance(exc,httpx.RequestError) else "remote_rejected"
-        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS.get(code,"Fresh Chat relaci nepotvrdil."))
         try:
             fresh_chat_host.revoke(db, u.id, group)
         except Exception:
             db.rollback()
-        return JSONResponse({"error": "Fresh Chat není dostupný nebo účet není propojen."}, status_code=503)
+        return chat_failure(code)
 
 
 @app.post("/v1/chat/context")
@@ -454,9 +466,13 @@ def fresh_chat_context(request: Request, body: dict, db: Session = Depends(get_d
         return JSONResponse(fresh_chat_host.authorize_context(db, body, project_role))
     except (ValueError, TypeError):
         return JSONResponse({"allowed": False}, status_code=403)
-    except Exception:
+    except Exception as exc:
         db.rollback()
+        # Exception class only, no free-text or traceback with customer data.
+        import logging
+        logging.getLogger("karel.fresh_chat").error("FreshChatContextError category=%s",type(exc).__name__)
         return JSONResponse({"allowed": False}, status_code=503)
+
 
 @app.get('/', response_class=HTMLResponse)
 def dashboard(request: Request, db: Session=Depends(get_db)):
@@ -1494,8 +1510,8 @@ def admin_integration_check(request:Request, name:str=Form(...), project_id:int=
     if name=='chat':
         project=db.get(Project,project_id) if project_id else None
         role=project_role(db,u,project) if project else ''
-        if not fresh_chat_host.enabled(u):
-            state,detail='unverified','Fresh Chat není povolen nebo chybí konfigurace.'
+        if fresh_chat_host.activation_error(u):
+            state,detail='unverified',fresh_chat_host.PAIR_ERRORS[fresh_chat_host.activation_error(u)]
         elif not role or project.status=='archived':
             state,detail='unverified','Vyber aktivní projekt pro ověření pracovní relace.'
         else:
@@ -1522,7 +1538,7 @@ def admin_integration_check(request:Request, name:str=Form(...), project_id:int=
         state,detail=integration_health.github_probe(name,link)
     if not integration_health.record(name,state,detail):
         return RedirectResponse('/admin?integration_error=storage#integrations',303)
-    return RedirectResponse('/admin#integrations',303)
+    return RedirectResponse('/admin?integration_checked='+name+'#integrations',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
