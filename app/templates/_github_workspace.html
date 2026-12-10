@@ -1,7 +1,7 @@
 <div class="content-view fresh-clean karel-dev-workspace">
   <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Release','releases':'Release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
   {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{% endif %}</header>
-  <div class="dev-source" id="dev-sync-context" data-project="{{ project.id }}" data-refresh="{{ '1' if github_can_refresh and gh_workspace.linked else '0' }}" data-empty="{{ '0' if gh_workspace.available else '1' }}" data-auto="{{ '1' if view in ['development','tasks'] else '0' }}">
+  <div class="dev-source" id="dev-sync-context" data-project="{{ project.id }}" data-refresh="{{ '1' if github_can_refresh and gh_workspace.linked else '0' }}" data-empty="{{ '0' if gh_workspace.available else '1' }}" data-auto="1">
     <span>{% if gh_workspace.available %}GitHub · poslední synchronizace <time datetime="{{ gh_workspace.fetched_at or '' }}">{{ (gh_workspace.fetched_at or 'čas neuveden')[:16]|replace('T',' ') }}{% if gh_workspace.fetched_at %} UTC{% endif %}</time>{% if gh_workspace.error %} · chyba posledního pokusu{% endif %}{% if gh_workspace.partial %} · neúplná data{% endif %}{% else %}GitHub · zatím nenačteno{% endif %}</span>
     {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
   </div>
