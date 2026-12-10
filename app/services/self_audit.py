@@ -6,14 +6,15 @@ Only machine-oriented codes are exported to Engine; no customer content or keys.
 import json
 import os
 import tempfile
+import secrets
+import httpx
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from sqlalchemy import select, inspect, text
+from sqlalchemy import select, inspect, text, func
 from ..config import settings
-from ..database import engine
-from ..models import GitHubRepoLink, Project
+from ..models import GitHubRepoLink, Project, User
 from ..database import Base
-from . import integration_health
+from . import integration_health, fresh_chat_host
 from .github_workspace import workspace
 
 SCHEMA="fresh.karel.self_audit.v1"
@@ -89,6 +90,49 @@ def audit(db, version, now=None):
             "state":"attention" if findings else "ok","database":database,"database_schema":schema,
             "capabilities":dict(CAPABILITIES),"integrations":integr,"github":counts,
             "findings":sorted(findings),"repair_policy":"proposal_only"}
+
+def probe_own_project(db):
+    """Opt-in scheduled live check of Karel's own repository only.
+    No model call, no Issue mutation, no release. A short-lived Chat grant
+    uses the configured primary administrator and is revoked immediately.
+    """
+    links=db.scalars(select(GitHubRepoLink).join(Project,Project.id==GitHubRepoLink.project_id)
+        .where(Project.status!="archived",func.lower(GitHubRepoLink.repository_full_name)=="soufekladislav/karel")).all()
+    if len(links)!=1:return {"state":"unverified","reason":"own_project_not_unique"}
+    link=links[0]
+    user=db.scalar(select(User).where(User.email==settings.superadmin_email))
+    project=db.get(Project,link.project_id)
+    if not user or not project:return {"state":"unverified","reason":"admin_or_project_missing"}
+    for name in ("github_read","github_write"):
+        state,detail=integration_health.github_probe(name,link)
+        # A non-mutating check must not replace a still-current successful
+        # write with a weaker read-only result. A failure invalidates it.
+        if not (name=="github_write" and state=="partial" and
+                integration_health.status(name)["state"]=="verified"):
+            integration_health.record(name,state,detail)
+    if not fresh_chat_host.enabled(user):
+        integration_health.record("chat","unverified","Fresh Chat není pro kontrolní účet povolen.")
+        return {"state":"checked"}
+    group=secrets.token_urlsafe(32)
+    try:
+        role="owner" if project.owner_id==user.id else "manager"
+        body=fresh_chat_host.new_session(db,user,project,role,group,"development",secrets.token_urlsafe(32))
+        result=fresh_chat_host.post_chat("/v1/embed/sessions",body)
+        grant=result.get("grant")
+        if not isinstance(grant,str) or not grant or len(grant)>512:raise ValueError()
+        integration_health.record("chat","verified","Pravidelná kontrola: Fresh Chat potvrdil projektovou relaci. Bez AI modelu.")
+    except fresh_chat_host.ChatHostError as exc:
+        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS.get(exc.code,"Fresh Chat relaci odmítl."))
+    except httpx.RequestError:
+        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS["network"])
+    except Exception:
+        db.rollback()
+        integration_health.record("chat","failed","Projektovou relaci se nepodařilo ověřit.")
+    finally:
+        try:fresh_chat_host.revoke(db,user.id,group)
+        except Exception:db.rollback()
+    return {"state":"checked"}
+
 
 def export_path():
     return Path(settings.storage_dir)/"self-audit.json"
