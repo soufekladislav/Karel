@@ -16,31 +16,32 @@
 
 <nav class="project-menu unified-menu karel-primary-menu" aria-label="Hlavní nabídka Karla">
   {% if project %}
-  <a class="{% if view=='development' %}active{% endif %}" href="/projects/{{ project.id }}?view=development" {% if view=='development' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">P</span><b>Přehled</b></a>
-  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs" {% if view=='docs' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">Z</span><b>Zadání</b></a>
-  <a class="{% if view in ['tasks','github'] %}active{% endif %}" href="/projects/{{ project.id }}?view=tasks" {% if view=='tasks' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">V</span><b>Vývoj</b></a>
+  <a class="{% if view=='development' %}active{% endif %}" href="/projects/{{ project.id }}?view=development" {% if view=='development' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">P</span><b>Nástěnka</b></a>
+  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs" {% if view=='docs' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">Z</span><b>Projekt</b></a>
+  <a class="{% if view in ['tasks','github'] %}active{% endif %}" href="/projects/{{ project.id }}?view=tasks" {% if view=='tasks' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">V</span><b>Úkoly</b></a>
   <a class="{% if view in ['testing','releases','outputs'] %}active{% endif %}" href="/projects/{{ project.id }}?view=testing" {% if view=='testing' %}aria-current="page"{% endif %}><span class="karel-nav-icon" aria-hidden="true">T</span><b>Testování a release</b></a>
-  <details class="karel-more" {% if view in ['chat','website','manage','settings','history','files','components'] %}open{% endif %}>
+  {% if project_mode != 'github' %}<details class="karel-more" {% if view in ['chat','website','manage','settings','history','files','components'] %}open{% endif %}>
     <summary>Další části projektu</summary>
     <a href="/projects/{{ project.id }}/github" {% if view=='github' %}aria-current="page"{% endif %}>GitHub</a>
     {% if project_mode == 'wordpress' or view == 'website' or (website_url|default('')) %}<a href="/projects/{{ project.id }}?view=website">Můj WordPress</a>{% endif %}
-    <a href="/projects/{{ project.id }}?view=chat">Chat s Karlem</a>
+    <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a>
     <a href="/projects/{{ project.id }}?view=history">Historie</a>
     <a href="/projects/{{ project.id }}?view=files">Soubory</a>
     <a href="/projects/{{ project.id }}?view=manage">Správa projektu</a>
     <a href="/projects/{{ project.id }}?view=settings">Připojení a zdroje projektu</a>
-  </details>
+  </details>{% endif %}
   {% else %}
   <a href="/" class="{% if request.url.path=='/' %}active{% endif %}"><span class="karel-nav-icon" aria-hidden="true">PR</span><b>Moje projekty</b></a>
   {% endif %}
-  <details class="karel-more" {% if request.url.path in ['/library','/settings','/account','/admin'] %}open{% endif %}>
+  {% if not project %}<details class="karel-more" {% if request.url.path in ['/library','/settings','/account','/admin'] %}open{% endif %}>
     <summary>Nástroje a nastavení</summary>
     <a href="/library" {% if request.url.path=='/library' %}aria-current="page"{% endif %}>Knihovny</a>
     <a href="/settings" {% if request.url.path=='/settings' %}aria-current="page"{% endif %}>Nastavení a účet</a>
-  </details>
+  </details>{% endif %}
 </nav>
 
 <div class="side-bottom unified-bottom karel-side-footer">
+  <a href="/settings">Nastavení</a>
   <a href="/account">Můj účet</a>
   {% if user.role=='superadmin' or user.email=='soufek@freshcrackers.cz' %}<a href="/admin">Admin konzole</a>{% endif %}
   <form method="post" action="/logout" class="logout-form"><button type="submit" class="side-logout">Odhlásit se</button></form>
