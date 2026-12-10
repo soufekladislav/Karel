@@ -71,7 +71,7 @@
       {% if issue_search.fetched_at %}<small>Čas zdroje: {{ issue_search.fetched_at }}</small>{% endif %}
       {% if issue_search.error %}<p role="alert">{{ issue_search.error }}</p>{% endif %}
       {% if issue_search.partial %}<p>Výsledky mohou být neúplné. Zúž hledání nebo ověř přímo na GitHubu.</p>{% endif %}
-      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}<a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
+      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}{% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
       <nav aria-label="Stránky výsledků">{% if issue_page>1 %}<a class="btn small" href="{{ issue_previous }}">Předchozí</a>{% endif %} Stránka {{ issue_page }} {% if issue_search.more %}<a class="btn small" href="{{ issue_next }}">Další</a>{% endif %}</nav>
     </section>
     {% else %}
@@ -92,7 +92,7 @@
             {% if i.updated_at %}<p><b>Aktualizace:</b> {{ i.updated_at[:10] }}</p>{% endif %}
             {% if github_can_move and i.movable %}<label>Přesunout do <select class="dev-move"><option value="">Vyber stav</option>{% for l in gh_workspace.lanes if l.key!=lane.key %}<option value="{{ l.key }}">{{ l.label }}</option>{% endfor %}</select></label>
             {% elif github_can_move %}<p>Issue není v právě jednom připojeném GitHub Projectu.</p>{% endif %}
-            <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
+            {% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
           </div></details>
         </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>
