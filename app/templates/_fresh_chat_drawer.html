@@ -1,6 +1,6 @@
 {# Central connector owns the chat; Karel supplies only a project selector and host shell. #}
 <div class="karel-floating-assistant" id="karel-fresh-chat-host"
-     data-app-code="{{ fresh_chat_app_code }}" data-module="{{ view|default('portfolio', true) }}">
+     data-configured="{{ '1' if fresh_chat_pilot else '0' }}" data-app-code="{{ fresh_chat_app_code }}" data-module="{{ view|default('portfolio', true) }}">
   <button type="button" class="karel-assistant-launcher" id="karel-fresh-chat-launcher"
           aria-controls="karel-fresh-chat-drawer" aria-expanded="false">
     <img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="" width="35" height="35">
