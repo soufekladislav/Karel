@@ -594,7 +594,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                     else:
                         issue_search=github_issue_search.cached_result(board,q,state,page,"Projekt nemá připojený GitHub.")
             token=request.scope.get("session",{}).setdefault("issue_search_csrf",secrets.token_urlsafe(32)) if view=="tasks" else ""
-            return templates.TemplateResponse('project.html',ctx(request,u,
+            response=templates.TemplateResponse('project.html',ctx(request,u,
                 project=p,view=view,project_mode=mode,project_spec=spec,
                 gh_workspace=board,can_edit=can_edit_project(db,u,p),
                 issue_search=issue_search,issue_query=q,issue_state=state,issue_page=page,issue_csrf=token,
@@ -605,6 +605,8 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                 has_legacy_pending=pending,pending_schedule=None,
                 notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
                 notice_url='',notice_label='Otevřít'))
+            if view=='tasks':response.headers['Cache-Control']='private, no-store'
+            return response
     selectable_query=select(Project)
     if not is_superadmin(u):
         selectable_query=selectable_query.where(or_(

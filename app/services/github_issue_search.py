@@ -2,6 +2,7 @@
 Read only; no snapshot writes and no provider credentials in returned data.
 """
 import re
+from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 from .github_connector import GitHubSyncError, validate_repository, _issue
 from .library_catalog import matches
@@ -42,12 +43,12 @@ def live_search(reader,repo,allowed,query,state,page):
     # Always independently validate returned repository and issue type.
     number=issue_number(query)
     if number:
-        if page!=1: return dict(items=[],total=0,partial=False,more=False,source="github",error="")
+        if page!=1: return dict(items=[],total=0,partial=False,more=False,source="github",error="",fetched_at=datetime.now(timezone.utc).isoformat())
         item=reader._request("GET","/repos/"+quote(repo,safe="/")+"/issues/"+str(number))
         row=_safe_item(item,repo)
         if row and (state=="all" or row["state"]==state):
-            return dict(items=[row],total=1,partial=False,more=False,source="github",error="")
-        return dict(items=[],total=0,partial=False,more=False,source="github",error="")
+            return dict(items=[row],total=1,partial=False,more=False,source="github",error="",fetched_at=datetime.now(timezone.utc).isoformat())
+        return dict(items=[],total=0,partial=False,more=False,source="github",error="",fetched_at=datetime.now(timezone.utc).isoformat())
     words=query.replace('"',' ').replace(chr(92),' ').split()
     if query and not words: raise ValueError("Doplň hledaný text.")
     terms=" ".join('"'+word+'"' for word in words)
@@ -63,12 +64,14 @@ def live_search(reader,repo,allowed,query,state,page):
     rows=[row for row in rows if state=="all" or row["state"]==state]
     total=raw["total_count"]
     partial=bool(raw.get("incomplete_results") or total>MAX_RESULTS or len(rows)!=len(raw["items"][:PAGE_SIZE]))
-    return dict(items=rows,total=total,partial=partial,more=page*PAGE_SIZE<min(total,MAX_RESULTS),source="github",error="")
+    if len(rows)!=len(raw["items"][:PAGE_SIZE]):
+        raise GitHubSyncError("GitHub vrátil položky mimo ověřený rozsah hledání.")
+    return dict(items=rows,total=total,partial=partial,more=page*PAGE_SIZE<min(total,MAX_RESULTS),source="github",error="",fetched_at=datetime.now(timezone.utc).isoformat())
 
 def cached_result(board,query,state,page,error):
     rows=cached_matches(board,query,state)
     return dict(items=rows[(page-1)*PAGE_SIZE:page*PAGE_SIZE],total=len(rows),partial=True,
-        more=page*PAGE_SIZE<len(rows),source="cache",error=error)
+        more=page*PAGE_SIZE<len(rows),source="cache",error=error,fetched_at=board.get("fetched_at"))
 
 def suggestions(board,project_id,query,state):
     rows=cached_matches(board,query,state)

@@ -49,6 +49,7 @@
     <section class="dev-panel">
       <h3>{{ issue_search.total }} {{ 'shod na GitHubu' if issue_search.source=='github' else 'shod v uloženém snímku' }}</h3>
       <p class="dev-source">{{ 'Zdroj: GitHub Issues API · stav Issue, nikoli stav karty Projects v2.' if issue_search.source=='github' else 'GitHub nedostupný – neúplná lokální náhrada.' }}</p>
+      {% if issue_search.fetched_at %}<small>Čas zdroje: {{ issue_search.fetched_at }}</small>{% endif %}
       {% if issue_search.error %}<p role="alert">{{ issue_search.error }}</p>{% endif %}
       {% if issue_search.partial %}<p>Výsledky mohou být neúplné. Zúž hledání nebo ověř přímo na GitHubu.</p>{% endif %}
       {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}<a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}

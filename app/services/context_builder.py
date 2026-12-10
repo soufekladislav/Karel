@@ -410,7 +410,7 @@ def build_context(
         if any(term in (query or '').lower() for term in ('vyhled','hledání','hledani','filtrov','search','filter','našept','nasept')):
             standard_path = Path(__file__).resolve().parents[1] / 'static/library/fresh-search-filter/v1/README.md'
             if standard_path.is_file():
-                parts.append('FUNKČNÍ STANDARD KNIHOVNY — Fresh Search Filter v1.0.0:\n' + _clip(standard_path.read_text(encoding='utf-8'), 6000))
+                parts.append('FUNKČNÍ STANDARD KNIHOVNY — Fresh Search Filter v1.1.0:\n' + _clip(standard_path.read_text(encoding='utf-8'), 9000))
         flags = _intent_flags(query)
         if flags.get('library'):
             library = _library_context(db, user, query_terms)
