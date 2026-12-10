@@ -82,3 +82,5 @@ body{overflow:visible}
 .page .library-search-row .fresh-search select{flex:0 1 155px;width:auto;min-width:100px;max-width:200px}
 .page .library-search-row .fresh-search button{flex:0 0 auto}
 @media(max-width:760px){.fresh-card-grid{grid-template-columns:minmax(0,1fr)}.page .library-search-row .fresh-search input[type=search]{flex-basis:100%}.page .library-search-row .fresh-search select{flex:1 1 110px;max-width:none}}
+
+.staging-preview{display:flex;justify-content:center;overflow-x:auto;background:#edf0ea;padding:12px;border-radius:10px;min-width:0}.staging-preview iframe{width:100%;max-width:100%;min-height:640px;border:1px solid #d5dfce;background:white;border-radius:8px}.staging-controls{display:flex;gap:6px;flex-wrap:wrap}.staging-controls [aria-pressed=true]{background:#e5efce}.fresh-card-grid .card h3{margin-top:0}.fresh-card-grid .card p{margin:8px 0}
