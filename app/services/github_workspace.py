@@ -5,7 +5,7 @@ import re
 from .github_snapshot_codec import decode_snapshot
 
 LANES = (("backlog","Backlog"),("ready","K realizaci"),("working","Ve vývoji"),("testing","K testování"),("done","Hotovo"))
-STATUS = {"backlog":"backlog","todo":"ready","to do":"ready","ready":"ready","k realizaci":"ready","nezahájeno":"ready","in progress":"working","working":"working","ve vývoji":"working","realizace":"working","in review":"testing","testing":"testing","k testování":"testing","v testování":"testing","done":"done","hotovo":"done","completed":"done"}
+STATUS = {"backlog":"backlog","todo":"ready","to do":"ready","ready":"ready","k realizaci":"ready","nezahájeno":"ready","in progress":"working","working":"working","ve vývoji":"working","realizace":"working","in review":"testing","testing":"testing","k testování":"testing","v testování":"testing","done":"done","hotovo":"done","completed":"done","in testing":"testing","review":"testing","ready for review":"testing","ready for testing":"testing","ready for release":"testing","in development":"working","to-do":"ready","plánováno":"backlog","plánované":"backlog","čeká":"ready","rozpracováno":"working","v realizaci":"working","dokončeno":"done"}
 def workspace(link):
     snap = decode_snapshot(link.snapshot_json) if link else {}
     repo = link.repository_full_name if link else ""
@@ -13,10 +13,13 @@ def workspace(link):
         snap = {}
     base = "https://github.com/" + repo if repo and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo) else ""
     statuses = defaultdict(set)
+    memberships = defaultdict(set)
     for board in snap.get("projects_v2", []):
         for item in board.get("items", []):
             if str(item.get("repository") or "").casefold()!=repo.casefold():
                 continue
+            if board.get("id") and item.get("id"):
+                memberships[item.get("number")].add((board["id"],item["id"]))
             fields = item.get("fields") or {}
             status = str(fields.get("Status") or fields.get("Stav") or "").strip().casefold()
             if status:
@@ -29,11 +32,10 @@ def workspace(link):
             continue
         choices = statuses[number]
         raw = next(iter(choices)) if len(choices)==1 else ""
-        lane = "done" if row["state"]=="closed" else STATUS.get(raw,"backlog")
-        if lane=="done" and row["state"]!="closed":
-            lane="backlog"  # contradictory status is not evidence of testing/done
+        lane = STATUS.get(raw,"done" if row["state"]=="closed" else "backlog")
         issue = dict(row, url=base+"/issues/"+str(number), lane=lane,
                      board_status=raw if len(choices)==1 else ("Rozpor stavů" if choices else ""),
+                     movable=len(memberships[number])==1,
                      milestone_key=str(row.get("milestone_number") or row.get("milestone") or ""))
         lanes[lane].append(issue)
         issues.append(issue)
@@ -57,7 +59,7 @@ def workspace(link):
         if isinstance(row.get("id"),int):
             releases.append(dict(row,url=base+"/releases/tag/"+quote(str(row.get("tag_name") or ""),safe="")))
     return dict(available=bool(snap),base=base,repo=repo,sha=sha,
-        fetched_at=snap.get("fetched_at"),error=bool(link and link.last_error),partial=bool((snap.get("partial") or {}).get("issues")),
+        fetched_at=snap.get("fetched_at"),error=bool(link and link.last_error),partial=any((snap.get("partial") or {}).get(k) for k in ("issues","prs","projects","milestones","releases")),
         lanes=[dict(key=k,label=label,items=lanes[k]) for k,label in LANES],
         issues=issues,open_count=sum(i["state"]=="open" for i in issues),
         testing_count=len(lanes["testing"]),docs=docs,description=snap.get("description"),
@@ -67,4 +69,4 @@ def workspace(link):
         unassigned=[i for i in issues if not i["milestone_key"] and i["state"]=="open"],
         failures=[w for w in snap.get("workflow_runs",[]) if w.get("conclusion")=="failure"][:5],
         open_prs=sum(p.get("state")=="open" for p in snap.get("pull_requests",[])),
-        boards=snap.get("projects_v2",[]))
+        boards=snap.get("projects_v2",[]),projects_status=snap.get("projects_v2_status","unavailable"))
