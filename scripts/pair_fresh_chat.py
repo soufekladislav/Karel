@@ -21,7 +21,7 @@ def main():
     except Exception:
         print("Fresh Chat párování nepotvrdil.", file=sys.stderr)
         return 1
-    print("Host spárován. Ověř vazbu pilotního účtu v Superadminu Fresh Chatu.")
+    print("Host spárován. Ověř živý projektový kontext a účtování aplikace.")
     return 0
 
 if __name__ == "__main__":
