@@ -219,6 +219,10 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "library_url": "/library",
         "work_api": "read-only; no writes or deployment"
     }
+    # Operational diagnostics are an admin-only view for Karel's own repository.
+    if user.role=="superadmin" and link and link.repository_full_name.casefold()=="soufekladislav/karel":
+        from .self_audit import chat_summary
+        snapshot["self_audit"]=chat_summary()
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["open_tasks"]:
         snapshot["open_tasks"].pop()
         snapshot["tasks_truncated"] = True
@@ -226,6 +230,8 @@ def authorize_context(db, body: dict, get_role) -> dict:
         snapshot["github_issues"].pop()
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["account_library"]:
         snapshot["account_library"].pop()
+    if len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000:
+        snapshot.pop("self_audit",None)
     return dict(allowed=True, authorization_revision=row.revision,
         billing_key_hash=digest(settings.engine_api_key),
         organization_label="", project_label=project.name[:120],

@@ -39,7 +39,7 @@ from .services.fresh_core_project import (
 from .services.fresh_core_reader import FreshCoreError
 from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
 from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services import fresh_key, fresh_chat_host, integration_health, library_catalog
+from .services import fresh_key, fresh_chat_host, integration_health, library_catalog, self_audit
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
@@ -123,7 +123,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.42-library-navigation'
+APP_VERSION = '2.0.0-alpha.44-standards'
 
 
 PROJECT_SPEC_KINDS = {
@@ -1572,7 +1572,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
     }
     projects=db.scalars(select(Project).where(Project.status!='archived').order_by(Project.name)).all()
     links={l.project_id:l for l in db.scalars(select(GitHubRepoLink)).all()}
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),self_audit_status=self_audit.chat_summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
