@@ -7,7 +7,7 @@
   const close = document.getElementById("karel-fresh-chat-close");
   const select = document.getElementById("karel-fresh-chat-project");
   const container = document.getElementById("karel-fresh-chat-container");
-  const known = new Set(["chat","development","tasks","docs","github","website","testing","releases",
+  const known = new Set(["chat","development","tasks","docs","github","website","testing","staging","releases",
     "outputs","history","files","components","manage","settings","library","portfolio","account","admin"]);
   let active = null;
   const handle = drawer.querySelector(".karel-chat-resize");
@@ -69,7 +69,7 @@
     box.append(title,p);
     if(host.dataset.admin==="1"&&code!=="no_project"){
       const detail=document.createElement("p");detail.textContent="Diagnostika: "+(Object.hasOwn(explanations,code)?code:"host_rejected")+(Number.isInteger(status)&&status>=400&&status<=599?" · HTTP "+status:"");box.append(detail);
-      const link=document.createElement("a");link.className="btn small secondary";link.href="/admin#integrations";link.textContent="Ověřit připojení";box.append(link);
+      const link=document.createElement("a");link.className="btn small secondary";link.href="/admin?integration_checked=chat#integrations";link.textContent="Ověřit připojení";box.append(link);
     }
     if(code!=="no_project"){const retry=document.createElement("button");retry.type="button";retry.className="btn small secondary";retry.textContent="Zkusit znovu";retry.addEventListener("click",mount);box.append(retry);}
     container.replaceChildren(box);
