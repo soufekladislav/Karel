@@ -44,7 +44,9 @@ def graphql(reader, query, variables):
 
 def membership(snapshot, repo, number):
     found=[]
+    selected=snapshot.get("selected_board_id")
     for board in snapshot.get("projects_v2",[]):
+        if selected and board.get("id")!=selected:continue
         for item in board.get("items",[]):
             if (item.get("number")==number and str(item.get("repository") or "").casefold()==repo.casefold()
                 and board.get("id") and item.get("id")):
@@ -53,6 +55,8 @@ def membership(snapshot, repo, number):
 
 
 def move_issue(reader, snapshot, repo, number, lane):
+    if (snapshot.get("partial") or {}).get("projects"):
+        raise GitHubSyncError("Neúplný snímek GitHub Projects. Nejdříve obnov synchronizaci.")
     candidates = membership(snapshot, repo, number)
     if len(candidates)!=1:
         raise GitHubSyncError("Issue nemá jednoznačnou kartu v připojeném GitHub Projectu. Přiřaď ji k jednomu boardu v GitHubu.")
