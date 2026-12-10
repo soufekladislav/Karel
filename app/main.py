@@ -443,6 +443,9 @@ def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get
         group = request.session.setdefault("karel_fresh_chat_group", secrets.token_urlsafe(32))
         payload = fresh_chat_host.new_session(db, u, project, role, group,
             context.get("module"), body.get("nonce"))
+    except fresh_chat_host.ChatHostError as exc:
+        db.rollback()
+        return chat_failure(exc.code)
     except (ValueError, TypeError):
         return chat_failure("context_invalid",403,record=False)
     except Exception:
@@ -1557,9 +1560,9 @@ def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=D
         integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['configuration'])
         return RedirectResponse('/admin?chat_pair=configuration',303)
     try:
-        fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
+        fresh_chat_host.pair_application(db,pair_code)
         integration_health.record('chat','paired','Párování potvrzeno. Ověř projektovou relaci.')
-        return RedirectResponse('/admin?chat_pair=ok',303)
+        return RedirectResponse('/admin?chat_pair=ok#integration-chat',303)
     except fresh_chat_host.ChatHostError as exc:
         integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Párování odmítnuto.'))
         return RedirectResponse('/admin?chat_pair='+exc.code,303)
@@ -1578,28 +1581,7 @@ def admin_integration_check(request:Request, name:str=Form(...), project_id:int=
     if name=='chat':
         project=db.get(Project,project_id) if project_id else None
         role=project_role(db,u,project) if project else ''
-        if fresh_chat_host.activation_error(u):
-            state,detail='unverified',fresh_chat_host.PAIR_ERRORS[fresh_chat_host.activation_error(u)]
-        elif not role or project.status=='archived':
-            state,detail='unverified','Vyber aktivní projekt pro ověření pracovní relace.'
-        else:
-            group=secrets.token_urlsafe(32)
-            try:
-                payload=fresh_chat_host.new_session(db,u,project,role,group,'development',secrets.token_urlsafe(32))
-                result=fresh_chat_host.post_chat('/v1/embed/sessions',payload)
-                if not isinstance(result.get('grant'),str) or not result['grant'] or len(result['grant'])>512:
-                    raise ValueError()
-                state,detail='verified','Fresh Chat potvrdil projektovou relaci a callback. Bez volání AI modelu.'
-            except fresh_chat_host.ChatHostError as exc:
-                state,detail='failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Fresh Chat relaci odmítl.')
-            except httpx.RequestError:
-                state,detail='failed',fresh_chat_host.PAIR_ERRORS['network']
-            except Exception:
-                db.rollback()
-                state,detail='failed','Projektovou relaci se nepodařilo ověřit.'
-            finally:
-                try: fresh_chat_host.revoke(db,u.id,group)
-                except Exception: db.rollback()
+        state,detail=fresh_chat_host.probe_session(db,u,project,role)
     else:
         project=db.get(Project,project_id) if project_id else None
         link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==project_id)) if project and project.status!='archived' else None
@@ -1656,7 +1638,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
     }
     projects=db.scalars(select(Project).where(Project.status!='archived').order_by(Project.name)).all()
     links={l.project_id:l for l in db.scalars(select(GitHubRepoLink)).all()}
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),self_audit_status=self_audit.chat_summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_schema_error=fresh_chat_host.session_schema_error(db),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),self_audit_status=self_audit.chat_summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
