@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="container">
+<h1>Zpětná vazba</h1>
+<p class="muted">{% if admin %}Centrální evidence všech aplikací. Stav se mění pouze u Karla.{% else %}Tvoje podněty v Karlovi.{% endif %}</p>
+<div class="fresh-feedback" data-fresh-feedback data-csrf="{{ feedback_csrf }}">
+<button type="button" class="btn" data-feedback-open>+ Zpětná vazba</button>
+<dialog><form action="/feedback/submit" method="post"><div class="fresh-feedback-title"><strong>Zpětná vazba</strong><button type="button" data-feedback-close aria-label="Zavřít">×</button></div>
+<label>Typ<select name="category"><option value="bug">Chyba</option><option value="idea">Nápad</option><option value="other">Ostatní</option></select></label>
+<label>Poznámka<textarea name="message" minlength="5" maxlength="3000" required></textarea></label>
+<button type="submit" class="btn">Odeslat</button><p role="status" aria-live="polite"></p></form></dialog>
+</div>
+<link rel="stylesheet" href="/static/library/fresh-feedback/v1/feedback.css">
+<script defer src="/static/library/fresh-feedback/v1/feedback.js"></script>
+{% for row in rows %}
+<article class="card" style="margin-top:12px">
+<strong>{{ row.app_code }} · {{ {'bug':'Chyba','idea':'Nápad','other':'Ostatní'}[row.category] }} · {{ 'Nové' if row.status=='new' else 'Vyřešeno' }}</strong>
+<p class="muted">{{ row.display_name or row.user_id }} · {{ row.created_at }} UTC</p>
+<p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.message }}</p>
+{% if admin %}<form method="post" action="/feedback/{{ row.id }}/status"><input type="hidden" name="csrf" value="{{ feedback_csrf }}"><button class="btn secondary" name="status" value="{{ 'resolved' if row.status=='new' else 'new' }}">{{ 'Označit za vyřešené' if row.status=='new' else 'Znovu otevřít' }}</button></form>{% endif %}
+</article>
+{% else %}<p>Zatím žádné podněty.</p>{% endfor %}
+{% if has_more %}<a class="btn secondary" href="/feedback?after_id={{ next_after_id }}">Další záznamy</a>{% endif %}
+</section>
+{% endblock %}
