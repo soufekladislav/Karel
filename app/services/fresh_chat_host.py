@@ -74,6 +74,10 @@ def revoke(db, user_id: int, group: str) -> None:
     db.commit()
 
 
+def revoke_all(db, user_id: int) -> None:
+    db.execute(delete(FreshChatHostSession).where(FreshChatHostSession.user_id == user_id))
+
+
 def new_session(db, user, project, role, group, module, nonce) -> dict:
     if (not enabled(user) or not role or project.status == "archived"
             or module not in SCREENS or not isinstance(nonce, str)
