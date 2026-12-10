@@ -99,6 +99,7 @@ def _issue(item):
         "body_excerpt": _short(item.get("body"), 1400),
         "assignees": [_short(x.get("login"), 70) for x in (item.get("assignees") or [])[:12]],
         "milestone": _short((item.get("milestone") or {}).get("title"), 120),
+        "milestone_number": (item.get("milestone") or {}).get("number"),
     }
 
 def _pull(item):
@@ -325,7 +326,18 @@ class GitHubReader:
             except (KeyError, TypeError, AttributeError):
                 project_status = "unavailable"
 
+        milestones_raw = self._request("GET", path + "/milestones", params={"state":"all","per_page":100}, optional=True)
+        releases_raw = self._request("GET", path + "/releases", params={"per_page":50}, optional=True)
+        milestones = [{"number": m.get("number"),"title": _short(m.get("title"),120),
+            "state": m.get("state"),"due_on": m.get("due_on"),"open_issues":m.get("open_issues"),
+            "closed_issues":m.get("closed_issues")} for m in milestones_raw[:100]] if isinstance(milestones_raw,list) else []
+        releases = [{"id": x.get("id"),"tag_name":_short(x.get("tag_name"),120),"name":_short(x.get("name"),120),
+            "published_at":x.get("published_at"),"draft":bool(x.get("draft")),"prerelease":bool(x.get("prerelease"))}
+            for x in releases_raw[:50] if not x.get("draft")] if isinstance(releases_raw,list) else []
         return {
+            "milestones_available": isinstance(milestones_raw,list),
+            "releases_available": isinstance(releases_raw,list),
+            "milestones": milestones, "releases": releases,
             "schema": "karel.github.snapshot.v1",
             "repository": info.get("full_name"),
             "repository_id": info.get("id"),
