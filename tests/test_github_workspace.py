@@ -33,6 +33,8 @@ class GitHubWorkspaceTests(unittest.TestCase):
         self.assertFalse(workspace(self.link)["available"])
     def test_four_project_pages_render_actual_data(self):
         env=Environment(loader=FileSystemLoader(str(ROOT/"app"/"templates")),autoescape=select_autoescape(["html"]))
+        from app.main import render_message_text
+        env.filters["message_md"]=render_message_text
         tpl=env.get_template("_github_workspace.html")
         for view, expected in (("development","v2"),("docs","Technical description"),("tasks","Fix UI"),("testing","2026-12-20")):
             with self.subTest(view=view):
