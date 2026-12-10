@@ -43,7 +43,7 @@
     <div class="dev-kanban" id="dev-kanban" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
       {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
-          <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small>{{ i.board_status }}</small>{% endif %}</summary>
+          <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small class="dev-board-state">{{ i.board_status }}</small>{% endif %}</summary>
           <div class="dev-issue-detail"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>
             <p><b>Issue:</b> {{ 'otevřené' if i.state=='open' else 'uzavřené' }}{% if i.state_reason %} · {{ i.state_reason }}{% endif %}</p>
             {% if i.assignees %}<p><b>Řeší:</b> {{ i.assignees|join(', ') }}</p>{% endif %}
