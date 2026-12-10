@@ -39,7 +39,8 @@ from .services.fresh_core_project import (
 from .services.fresh_core_reader import FreshCoreError
 from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
 from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services import fresh_key, fresh_chat_host, integration_health, library_catalog, self_audit
+from .services import fresh_key, fresh_chat_host, integration_health, library_catalog, self_audit, feedback as feedback_service
+from .models import FreshFeedback
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
@@ -74,6 +75,9 @@ async def browser_mutation_security(request: Request, call_next):
         if request.url.path == "/v1/chat/context" and request.method == "POST":
             if not fresh_chat_host.service_authorized(request.headers):
                 return JSONResponse({"allowed": False}, status_code=403)
+        elif request.url.path.startswith('/v1/feedback/') and request.method == 'POST':
+            if not feedback_service.authorized(request.url.path.rsplit('/',1)[-1],request.headers):
+                return JSONResponse({'ok':False},status_code=403)
         elif not allow_browser_mutation(request.headers, settings.app_url):
             return HTMLResponse('Požadavek byl odmítnut z bezpečnostních důvodů (původ formuláře).',
                                 status_code=403)
@@ -2120,3 +2124,40 @@ async def github_import_apply(request: Request, db: Session = Depends(get_db)):
                f'již propojeno {result["linked"]}, vyžaduje kontrolu {result["skipped"]}. '
                'Pro načtení Issues a PR spusť synchronizaci u jednotlivých projektů.')
     return RedirectResponse('/github/import?notice=' + quote(message), 303)
+
+@app.post('/v1/feedback/{app_code}')
+def feedback_ingest(app_code:str, request:Request, body:dict, db:Session=Depends(get_db)):
+    if not feedback_service.authorized(app_code,request.headers): raise HTTPException(403)
+    return {'ok':True,'record':feedback_service.serialize(feedback_service.put(db,app_code,body))}
+
+@app.get('/v1/feedback/{app_code}')
+def feedback_read(app_code:str,request:Request,after_id:int=0,limit:int=100,user_id:str|None=None,db:Session=Depends(get_db)):
+    if not feedback_service.authorized(app_code,request.headers): raise HTTPException(403)
+    return feedback_service.page(db,app_code,user_id,max(after_id,0),max(1,min(limit,100)))
+
+@app.get('/feedback',response_class=HTMLResponse)
+def feedback_page(request:Request,before_id:int=0,app_code:str='',status:str='',db:Session=Depends(get_db)):
+    u=require_user(request,db); admin=is_superadmin(u)
+    if app_code and app_code not in feedback_service.APPS: raise HTTPException(400)
+    if status and status not in feedback_service.STATUSES: raise HTTPException(400)
+    result=feedback_service.inbox(db,(app_code or None) if admin else 'karel',None if admin else str(u.id),status,max(0,before_id))
+    return templates.TemplateResponse('feedback.html',ctx(request,u,admin=admin,rows=result['records'],has_more=result['has_more'],next_url='/feedback?'+urlencode({'before_id':result['next_before_id'],'app_code':app_code,'status':status}),apps=sorted(feedback_service.APPS),selected_app=app_code,selected_status=status,feedback_csrf=request.session.setdefault('feedback_csrf',secrets.token_urlsafe(32))))
+
+@app.post('/feedback/submit')
+def feedback_submit(request:Request,body:dict,db:Session=Depends(get_db)):
+    u=require_user(request,db); expected=request.session.get('feedback_csrf','')
+    if not expected or not hmac.compare_digest(expected,request.headers.get('X-CSRF-Token','')): raise HTTPException(403)
+    data={k:body.get(k) for k in ('category','message','source_id')}
+    if not isinstance(data['source_id'],str) or data['source_id'].startswith('legacy:'): raise HTTPException(400)
+    data.update(user_id=str(u.id),display_name=u.name or '')
+    return {'ok':True,'record':feedback_service.serialize(feedback_service.put(db,'karel',data))}
+
+@app.post('/feedback/{feedback_id}/status')
+def feedback_set_status(feedback_id:int,request:Request,status:str=Form(...),csrf:str=Form(...),db:Session=Depends(get_db)):
+    u=require_user(request,db); expected=request.session.get('feedback_csrf','')
+    if not is_superadmin(u) or not expected or not hmac.compare_digest(expected,csrf): raise HTTPException(403)
+    if status not in feedback_service.STATUSES: raise HTTPException(400)
+    row=db.get(FreshFeedback,feedback_id)
+    if not row: raise HTTPException(404)
+    row.status=status; row.updated_at=datetime.utcnow();db.commit()
+    return RedirectResponse('/feedback',303)
