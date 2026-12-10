@@ -1,5 +1,6 @@
 """Run in Karel's virtualenv every 10 minutes; no application startup/import of main."""
 import ast
+import argparse
 import sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -15,7 +16,17 @@ def version():
     return "unknown"
 
 def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--probe',action='store_true',help='Check live GitHub and Chat on Karel own project; no code or production changes')
+    args=parser.parse_args()
     with SessionLocal() as db:
+        if args.probe:
+            try:
+                outcome=self_audit.probe_own_project(db)
+                print('integration probe',outcome['state'])
+            except Exception:
+                db.rollback()
+                print('integration probe unavailable')
         report=self_audit.audit(db,version())
     self_audit.save(report)
     print("karel self-audit",report["state"],"findings="+str(len(report["findings"])))
