@@ -1,8 +1,8 @@
 {# One mobile navigation shared by project screens, including GitHub. #}
 <nav class="project-mobile-nav" aria-label="Mobilní navigace projektu">
-  <a class="{% if view=='development' %}active{% endif %}" href="/projects/{{ project.id }}?view=development"><span>P</span>Přehled</a>
-  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs"><span>Z</span>Zadání</a>
-  <a class="{% if view in ['tasks','github'] or view=='github' %}active{% endif %}" href="/projects/{{ project.id }}?view=tasks"><span>V</span>Vývoj</a>
+  <a class="{% if view=='development' %}active{% endif %}" href="/projects/{{ project.id }}?view=development"><span>P</span>Nástěnka</a>
+  <a class="{% if view=='docs' %}active{% endif %}" href="/projects/{{ project.id }}?view=docs"><span>Z</span>Projekt</a>
+  <a class="{% if view in ['tasks','github'] or view=='github' %}active{% endif %}" href="/projects/{{ project.id }}?view=tasks"><span>V</span>Úkoly</a>
   <a class="{% if view in ['testing','releases','outputs'] %}active{% endif %}" href="/projects/{{ project.id }}?view=testing"><span>T</span>Testy</a>
   <button type="button" aria-controls="mobile-more" onclick="toggle('mobile-more')"><span>•••</span>Více</button>
 </nav>
@@ -11,8 +11,8 @@
     <div class="project-karel"><img src="https://www.freshcrackers.cz/wp-content/uploads/2026/09/ai-developer-1024x768.png" alt="Karel"><div><b>{{ project.name }}</b><span>Další části projektu</span></div></div>
     <button type="button" class="pencil-btn" onclick="toggle('mobile-more')" aria-label="Zavřít nabídku">×</button>
   </div>
-  <a href="/projects/{{ project.id }}?view=chat">Chat s Karlem</a>
-  <a href="/projects/{{ project.id }}/github">GitHub</a>
+  <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a>
+  {% if project_mode != "github" %}<a href="/projects/{{ project.id }}/github">GitHub</a>
   {% if project_mode == 'wordpress' or view=='website' %}<a href="/projects/{{ project.id }}?view=website">Můj WordPress</a>{% endif %}
   <a href="/projects/{{ project.id }}?view=components">Komponenty · ve vývoji</a>
   <a href="/projects/{{ project.id }}?view=releases">Release · ve vývoji</a>
@@ -21,6 +21,7 @@
   <a href="/projects/{{ project.id }}?view=files">Soubory</a>
   <a href="/projects/{{ project.id }}?view=manage">Správa projektu – přejmenovat a archivovat</a>
   <a href="/projects/{{ project.id }}?view=settings">Připojení a zdroje projektu</a>
+  {% endif %}<a href="/settings">Nastavení a integrace</a>
   <a href="/library">Knihovna účtu</a>
   <a href="/">Moje projekty</a>
 </div></div>

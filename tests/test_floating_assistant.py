@@ -70,69 +70,15 @@ class AssistantFlowTests(unittest.TestCase):
         self.assertEqual(_request_date(message,today=NOW),
                          date(2026,12,20))
 
-    def test_widget_send_uses_real_chat_and_context_in_engine(self):
+    def test_legacy_ai_routes_have_been_removed(self):
         from app import main
-        model = AsyncMock(return_value="Na obrazovce Pipeline ověřím milníky.")
-        with patch("app.main.require_user",return_value=self.user), \
-             patch("app.main.engine_chat",model):
-            response = asyncio.run(main.floating_assistant_send(
-                SimpleNamespace(),self.project.id,chat_id=self.chat.id,
-                message="Co mám na této obrazovce teď řešit?",
-                screen_context="development", db=self.db))
-        self.assertEqual(response.status_code,200)
-        data = json.loads(response.body)
-        self.assertEqual(data["chat_id"],self.chat.id)
-        self.assertEqual(data["context_label"],"Pipeline projektu")
-        self.assertEqual(data["messages"][-1]["role"],"assistant")
-        self.assertIn("Na obrazovce Pipeline",data["messages"][-1]["content"])
-        self.assertTrue(model.await_count)
-        system = model.await_args.args[0]
-        self.assertIn("VIDITELNÁ OBRAZOVKA: Pipeline projektu",system)
-        self.assertIn("M4",system)
-        self.assertIn("ověřené backendové akce",system)
-
-    def test_conversation_schedule_approval_returns_verified_receipt(self):
-        from app import main
-        text = ("Souhlasím s úpravou plánu při omezeném testování. "
-                "Tudíž mi zapracuj do pipeline plán do 20.12.2026.")
-        with patch("app.main.require_user",return_value=self.user), \
-             patch("app.main.date",wraps=date) as fake_date, \
-             patch("app.services.project_schedule_replan.date", wraps=date) as planner_date:
-            fake_date.today.return_value = NOW
-            planner_date.today.return_value = NOW
-            result = asyncio.run(main.floating_assistant_send(
-                SimpleNamespace(),self.project.id,chat_id=self.chat.id,
-                message=text,screen_context="development",db=self.db))
-        self.assertEqual(result.status_code,200)
-        staged=json.loads(result.body)
-        self.assertEqual(len(staged["pending"]),1)
-        self.assertEqual(staged["pending"][0]["type"],"approve_project_schedule")
-        self.assertIn("2026-12-20",staged["pending"][0]["description"])
-        self.assertIsNone(staged["receipt"])
-        with patch("app.main.require_user",return_value=self.user), \
-             patch("app.main.settings.github_schedule_write_enabled",False):
-            approved=main.floating_assistant_approve(
-                SimpleNamespace(),self.project.id,
-                chat_id=self.chat.id,db=self.db)
-        self.assertEqual(approved.status_code,200)
-        final=json.loads(approved.body)
-        self.assertEqual(len(final["pending"]),0)
-        self.assertIn("Schváleno",final["approval_notice"])
-        self.assertIn("verze",final["receipt"]["text"])
-        self.assertIn("blocked",final["receipt"]["text"])
-        plan=load_project_timeline(
-            self.db,self.project,is_admin=True,
-            linked_repo="soufekladislav/Karel")
-        self.assertTrue(plan["approved"])
-        self.assertEqual(plan["items"][4]["due_date"],"2026-12-20")
-        content=self.db.scalar(select(ProjectMemory).where(
-            ProjectMemory.kind=="project_schedule"))
-        self.assertIsNotNone(content)
-        self.assertEqual(json.loads(content.content)["version"],1)
-        last_answer=self.db.scalars(select(Message).where(
-            Message.chat_id==self.chat.id,
-            Message.role=="assistant").order_by(Message.id.desc())).first()
-        self.assertNotIn("GitHub synchronizace: synced",last_answer.content)
+        paths={getattr(route,"path","") for route in main.app.routes}
+        self.assertNotIn("/projects/{project_id}/assistant/send",paths)
+        self.assertNotIn("/projects/{project_id}/chat/{chat_id}/send",paths)
+        self.assertNotIn("/projects/{project_id}/chat/{chat_id}/retry",paths)
+        self.assertNotIn("/projects/{project_id}/chat/{chat_id}/continue",paths)
+        self.assertIn("/fresh-chat/bootstrap",paths)
+        self.assertIn("/v1/chat/context",paths)
 
     def test_ai_cannot_claim_an_unverified_write(self):
         from app.services.action_claim_guard import qualify_unverified_reply
@@ -152,18 +98,16 @@ class AssistantFlowTests(unittest.TestCase):
             "Jaká je adresa webu?", "Adresa není ověřena.",
             pending_actions=False), "Adresa není ověřena.")
 
-    def test_component_is_shared_and_scroll_jumps_are_removed(self):
+    def test_single_central_drawer_and_read_only_archive(self):
         templates=Path(__file__).resolve().parents[1]/"app"/"templates"
         base=(templates/"base.html").read_text(encoding="utf-8")
-        proj=(templates/"project.html").read_text(encoding="utf-8")
-        drawer=(templates/"_assistant_drawer.html").read_text(encoding="utf-8")
-        self.assertIn("{% include '_assistant_drawer.html' %}",base)
-        self.assertNotIn('<aside class="karel-quick-panel"',proj)
-        self.assertIn('id="karel-assistant-launcher"',drawer)
-        self.assertIn('id="karel-assistant-drawer"',drawer)
-        self.assertIn("box.scrollTop=box.scrollHeight",proj)
-        self.assertNotIn("requestAnimationFrame(()=>{box.scrollTop",proj)
-        self.assertNotIn('placeholder="Napiš Karlovi…" autofocus',proj)
+        page=(templates/"project.html").read_text(encoding="utf-8")
+        drawer=(templates/"_fresh_chat_drawer.html").read_text(encoding="utf-8")
+        self.assertIn("include '_fresh_chat_drawer.html'",base)
+        self.assertNotIn("include '_assistant_drawer.html'",base)
+        self.assertIn("Archiv komunikace",page)
+        self.assertNotIn('id="chatComposer"',page)
+        self.assertIn("fresh-chat-connector.js",drawer)
 
     def test_selected_chat_must_belong_to_selected_project(self):
         from app.services.assistant_panel_state import assistant_state
@@ -180,18 +124,6 @@ class AssistantFlowTests(unittest.TestCase):
             chat_id=foreign.id,can_edit=True)
         self.assertNotEqual(guarded["chat_id"],foreign.id)
         self.assertEqual(guarded["project_id"],self.project.id)
-
-    def test_api_state_uses_authorized_project(self):
-        from app import main
-        with patch("app.main.require_user",return_value=self.user):
-            response=main.floating_assistant_state(
-                SimpleNamespace(),self.project.id,screen="tasks",db=self.db)
-        self.assertEqual(response.status_code,200)
-        data=json.loads(response.body)
-        self.assertEqual(data["project_id"],self.project.id)
-        self.assertEqual(data["chat_id"],self.chat.id)
-        self.assertEqual(data["context_label"],"Úkoly")
-
 
 if __name__=="__main__":
     unittest.main()

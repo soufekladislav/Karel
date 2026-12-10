@@ -36,6 +36,8 @@ def configured() -> bool:
         return bool(settings.fresh_chat_enabled
             and settings.fresh_chat_app_code in ("karel", "karel-stage")
             and TOKEN.fullmatch(settings.fresh_chat_secret)
+            and 20 <= len(settings.engine_api_key) <= 512
+            and not any(ch.isspace() for ch in settings.engine_api_key)
             and p.scheme == "https" and p.hostname
             and p.hostname.endswith(".freshcrackers.cz")
             and not p.username and not p.password and p.port in (None, 443)
@@ -46,7 +48,7 @@ def configured() -> bool:
 
 def enabled(user) -> bool:
     ids = {x.strip() for x in settings.fresh_chat_user_ids.split(",")}
-    return bool(user and configured() and str(user.id) in ids)
+    return bool(user and configured() and (not any(ids) or str(user.id) in ids))
 
 
 def service_authorized(headers) -> bool:
@@ -70,6 +72,10 @@ def revoke(db, user_id: int, group: str) -> None:
         FreshChatHostSession.user_id == user_id,
         FreshChatHostSession.group_hash == digest(group)))
     db.commit()
+
+
+def revoke_all(db, user_id: int) -> None:
+    db.execute(delete(FreshChatHostSession).where(FreshChatHostSession.user_id == user_id))
 
 
 def new_session(db, user, project, role, group, module, nonce) -> dict:
@@ -100,6 +106,8 @@ def post_chat(path: str, payload: dict) -> dict:
         raise ValueError("Fresh Chat host not configured")
     headers = {"Authorization": "Bearer " + settings.fresh_chat_secret,
                "Accept": "application/json"}
+    if path == "/v1/embed/pair":
+        headers["X-Fresh-Engine-Key"] = settings.engine_api_key
     with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0),
                       follow_redirects=False) as client:
         with client.stream("POST", CHAT_ORIGIN + path, json=payload, headers=headers) as res:
@@ -141,22 +149,44 @@ def authorize_context(db, body: dict, get_role) -> dict:
     tasks = db.scalars(select(Task).where(*predicate)
         .order_by(Task.priority.desc(), Task.id).limit(25)).all()
     link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
+    from .github_workspace import workspace
+    from .project_journeys import project_mode
+    from ..models import ProjectMemory
+    board=workspace(link)
+    spec_rows=db.scalars(select(ProjectMemory).where(ProjectMemory.project_id==project.id, ProjectMemory.kind.in_(("business_goal","project_type","purpose")), ProjectMemory.verified==True).order_by(ProjectMemory.id.desc())).all()
+    spec={}
+    for value in spec_rows:
+        spec.setdefault(value.kind,value.content)
+    github_mode=project_mode(spec.get("project_type"), github_linked=bool(link))=="github"
+    if github_mode:
+        count=board["open_count"] if board["available"] else None
+        tasks=[]
     snapshot = {
         "source": "Karel local database; GitHub metadata is cached, not a live audit",
-        "project": {"id": project.id, "name": project.name[:120], "role": role},
+        "project": {"id": project.id, "name": project.name[:120], "role": role,
+                    "business_goal":str(spec.get("business_goal") or spec.get("purpose") or "")[:900]},
         "open_tasks_count": count,
         "open_tasks": [{"id": t.id, "title": t.title[:160], "status": t.status,
                         "href": "/projects/" + str(project.id) + "?view=tasks"} for t in tasks],
-        "tasks_truncated": count > len(tasks),
+        "tasks_truncated": bool(count is not None and count > len(tasks)) if not github_mode else board["partial"],
         "github": {"repository": link.repository_full_name,
                    "last_synced_at": link.last_synced_at.isoformat() if link.last_synced_at else None,
                    "has_error": bool(link.last_error)} if link else None,
-        "work_api": "read-only pilot; no writes or deployment"
+        "github_issues": [{"number": i.get("number"), "title": str(i.get("title") or "")[:160],
+                           "state": i.get("state"), "lane":i.get("lane"), "milestone": i.get("milestone")} for i in board["issues"][:40]],
+        "milestones":[{"number":m["number"],"title":m.get("title"),"due_on":m.get("due_on"),"state":m.get("state")} for m in board["milestones"][:15]],
+        "task_source":"GitHub cached Issues" if github_mode else "Karel local tasks",
+        "github_snapshot_available":board["available"],"github_snapshot_partial":board["partial"],
+        "github_snapshot_time":board["fetched_at"],
+        "work_api": "read-only; no writes or deployment"
     }
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["open_tasks"]:
         snapshot["open_tasks"].pop()
         snapshot["tasks_truncated"] = True
+    while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["github_issues"]:
+        snapshot["github_issues"].pop()
     return dict(allowed=True, authorization_revision=row.revision,
+        billing_key_hash=digest(settings.engine_api_key),
         organization_label="", project_label=project.name[:120],
         module_label=SCREENS[row.module], scope_snapshot=snapshot,
         snapshot_scope_wide=True)

@@ -31,6 +31,7 @@ class FreshChatHostTests(unittest.TestCase):
         self.db.commit()
         self.flags = patch.multiple(host.settings, fresh_chat_enabled=True,
             fresh_chat_app_code="karel-stage", fresh_chat_secret="s" * 48,
+            engine_api_key="engine-key-"+"x"*40,
             app_url="https://dev-karel.freshcrackers.cz",
             fresh_chat_user_ids=str(self.owner.id))
         self.flags.start()
@@ -47,6 +48,8 @@ class FreshChatHostTests(unittest.TestCase):
         self.assertIsNone(self.db.get(FreshChatHostSession, payload["host_session_ref"]))
         out = host.authorize_context(self.db, payload, main.project_role)
         self.assertTrue(out["allowed"])
+        self.assertEqual(out["billing_key_hash"],host.digest(host.settings.engine_api_key))
+        self.assertNotIn(host.settings.engine_api_key,json.dumps(out))
         raw = json.dumps(out)
         self.assertIn("VISIBLE", raw)
         self.assertNotIn("FOREIGN_SECRET", raw)
@@ -110,6 +113,16 @@ class FreshChatHostTests(unittest.TestCase):
         args = provider.call_args.args
         self.assertEqual(args[0], "/v1/embed/sessions")
         self.assertEqual(args[1]["external_user_id"], str(self.owner.id))
+
+    def test_pairing_sends_existing_engine_key_server_side(self):
+        with patch.object(host.httpx, "Client") as client:
+            response=client.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            response.status_code=200
+            response.iter_bytes.return_value=[b'{"ok":true}']
+            host.post_chat("/v1/embed/pair", {"app_code":"karel-stage","pair_code":"p"*48})
+            args=client.return_value.__enter__.return_value.stream.call_args
+            self.assertEqual(args.kwargs["headers"]["X-Fresh-Engine-Key"],host.settings.engine_api_key)
+            self.assertEqual(args.kwargs["headers"]["Authorization"],"Bearer "+"s"*48)
 
     def test_callback_requires_distinct_service_bearer(self):
         payload = self.issue()

@@ -151,30 +151,7 @@
       {% endif %}
     </div>
   </section>
-  <aside class="karel-quick-panel" id="karel-assistant" aria-label="Chat Karla nad GitHubem">
-    <div class="karel-quick-header">
-      <div><strong>Chat s Karlem</strong><small>Projekt: {{ project.name }} · GitHub</small></div>
-      <a href="/projects/{{ project.id }}?view=chat">Otevřít celý chat →</a>
-    </div>
-    <div class="karel-quick-messages">
-      {% for m in recent_messages %}
-      <div class="karel-quick-message {% if m.role=='user' %}from-user{% endif %}">
-        <b>{{ 'Karel' if m.role == 'assistant' else 'Ty' }}</b>
-        <div class="karel-quick-text">{{ m.content|truncate(550)|message_md|safe }}</div>
-      </div>
-      {% else %}
-      <p class="karel-quick-empty">Můžeš se zeptat, co zatím víme z GitHubu a co je nejbližší krok.</p>
-      {% endfor %}
-    </div>
-    {% if can_edit and active_chat %}
-    <form class="karel-quick-form" method="post" action="/projects/{{ project.id }}/chat/{{ active_chat.id }}/send">
-      <input type="hidden" name="return_view" value="github">
-      <label class="sr-only" for="gh-chat-msg">Dotaz pro Karla</label>
-      <textarea id="gh-chat-msg" name="message" rows="3" required placeholder="Zeptej se Karla na projekt…"></textarea>
-      <div class="karel-quick-form-actions"><span>Kontext: GitHub</span><button type="submit" class="btn primary small">Odeslat</button></div>
-    </form>
-    {% endif %}
-  </aside>
+
 </div>
 {% include '_project_mobile_nav.html' %}
 {% endblock %}

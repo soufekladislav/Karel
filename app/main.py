@@ -23,19 +23,8 @@ from .config import settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import User, Project, ProjectMember, ProjectInvitation, Chat, Message, Task, ProjectFile, ProjectMemory, ProjectEvent, LibraryItem, ProjectStage, GitHubRepoLink
 from .auth import hash_password, verify_password, current_user
-from .services.context_builder import build_context
-from .services.assistant_work_context import screen_evidence, clean_screen
-from .services.assistant_panel_state import assistant_state
-from .services.action_claim_guard import qualify_unverified_reply
-from .services.orchestrator import orchestrate
-from .services.project_spec_draft import (
-    is_spec_request, existing_spec, sources as spec_sources, prompt as spec_prompt,
-    parse as parse_spec_draft, preview as spec_preview, SpecDraftError,
-)
-from .services.write_planner import plan_write_request, is_complex_project_brief
-from .services.engine import chat as engine_chat, health as engine_health, EngineError
-from .services.continuation import likely_truncated, continuation_request
-from .services.source_resolver import resolve_message_sources, fetch_public_manifest
+from .services.engine import health as engine_health
+from .services.source_resolver import fetch_public_manifest
 from .services.app_manifest import build_app_manifest
 from .services.security_selfcheck import collect_security_checks
 from .services.request_security import allow_browser_mutation, secure_production_configuration
@@ -47,22 +36,18 @@ from .services.fresh_core_project import (
     connect_manifest, refresh_connected, connect_write_key,
 )
 from .services.fresh_core_reader import FreshCoreError
-from .services.brain import load_brain, save_brain
-from .services.state_parser import apply_state
-from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, dismiss_pending_for_chat, choose_pending_field, create_pending_action
-from .services.files import save_upload, absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services.attachment_reader import attachments_context
+from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
+from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
 from .services import fresh_key, fresh_chat_host
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
+from .services.github_workspace import workspace as github_workspace
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
-from .services.workflow import get_stages, alerts as workflow_alerts, context as workflow_context, STATUSES as STAGE_STATUSES
+from .services.workflow import get_stages, alerts as workflow_alerts, STATUSES as STAGE_STATUSES
 from .services.project_timeline import load_project_timeline
-from .services.github_schedule import is_schedule_request, read_live_karel_schedule, preview_schedule, ScheduleReadError
-from .services.project_schedule_replan import (is_replan_request, is_schedule_overview_request, preview_current_schedule, prepare_replan, preview_replan, ReplanError, _chat_target)
-from .services.schedule_feasibility import selected_scope, is_scope_choice, assess_replan, risk_dialogue
+from .services.project_schedule_replan import ReplanError, _chat_target
 from .services.github_schedule_publisher import (sync_after_approved_action, latest_sync_status, latest_approved_row, publish_approved_schedule, record_schedule_sync, ScheduleSyncError)
 from .bootstrap import initialize_app, bootstrap_state
 
@@ -136,7 +121,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.38-action-chat'
+APP_VERSION = '2.0.0-alpha.39-central-workspace'
 
 
 PROJECT_SPEC_KINDS = {
@@ -466,11 +451,15 @@ def dashboard(request: Request, db: Session=Depends(get_db)):
     for p in projects:
         spec=project_spec(db,p.id)
         mode=project_mode(spec.get('project_type'), github_linked=bool(github_links.get(p.id)))
-        alerts=workflow_alerts(get_stages(db,p.id))
+        alerts=workflow_alerts(get_stages(db,p.id)) if mode!='github' else []
         for warning in alerts:
             deadline_alerts.append({'project':p,'message':warning['text'],'days':warning['days']})
         counts={status: db.scalar(select(func.count(Task.id)).where(Task.project_id==p.id, Task.status==status)) or 0 for status in STATUS_LABELS}
         link=github_links.get(p.id)
+        board=github_workspace(link) if mode=='github' else None
+        if board:
+            counts={key:0 for key in STATUS_LABELS}
+            counts.update(todo=sum(len(lane['items']) for lane in board['lanes'] if lane['key'] in ('backlog','ready')), working=sum(len(lane['items']) for lane in board['lanes'] if lane['key']=='working'), testing=board['testing_count'])
         gh=github_connection_state(
             link, github_enabled or not is_superadmin(u) or bool(link and link.last_synced_at))
         fc_state=fresh_core_state(db,p.id) if mode=='wordpress' else {'kind':'unlinked'}
@@ -482,7 +471,7 @@ def dashboard(request: Request, db: Session=Depends(get_db)):
             'project':p,'spec':spec,'counts':counts,'can_edit':can_edit_project(db,u,p),
             'open':sum(counts.get(key,0) for key in ('todo','working','waiting_user','testing','failed')),
             'goal_preview':overview,'has_goal':bool(spec.get('business_goal') or spec.get('purpose') or p.description),
-            'project_mode':mode,'fresh_core_status':fc_state,'github_status':gh,'github_link':link,
+            'github_data_available': bool(board and board['available']), 'project_mode':mode,'fresh_core_status':fc_state,'github_status':gh,'github_link':link,
             'next_step':next_step,
         })
     # Give projects awaiting a decision or a fix priority over recent but idle ones.
@@ -530,20 +519,32 @@ def create_project(request: Request, name: str=Form(...), description: str=Form(
         db.add(ProjectMemory(project_id=p.id,kind='wordpress_site_url',
                              title='Adresa webu (zadána uživatelem, neověřená)',
                              content=site, verified=False))
-    c=Chat(project_id=p.id,title='Hlavní chat')
-    db.add(c); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',
+    db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',
                                     detail='Projekt vytvořen ('+project_mode_choice+').'))
     db.commit()
-    guide={'wordpress':'wp-start','github':'github-start','general':'project-start'}[project_mode_choice]
-    return RedirectResponse(f'/projects/{p.id}?view=chat&guide={guide}',303)
+    return RedirectResponse(f'/projects/{p.id}?view=development',303)
 
 @app.get('/projects/{project_id}', response_class=HTMLResponse)
-def project_view(request: Request, project_id: int, chat_id: int|None=None, view: str='chat', db: Session=Depends(get_db)):
+def project_view(request: Request, project_id: int, chat_id: int|None=None, view: str='development', db: Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id)
     allowed_views={'chat','tasks','development','outputs','history','files','settings','docs','components','releases','testing','github','website','manage'}
-    if view not in allowed_views: view='chat'
+    if view not in allowed_views: view='development'
     if view == 'github':
         return RedirectResponse(f'/projects/{p.id}/github', 303)
+    # GitHub work surfaces do not create or load legacy chat threads, seven
+    # workflow stages, or cross-app configuration on every navigation.
+    if view in ('development','docs','tasks','testing','releases'):
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+        spec=project_spec(db,p.id)
+        mode=project_mode(spec.get('project_type'),github_linked=bool(link))
+        if mode=='github':
+            pending=bool(pending_group(db,p.id))
+            return templates.TemplateResponse('project.html',ctx(request,u,
+                project=p,view=view,project_mode=mode,project_spec=spec,
+                gh_workspace=github_workspace(link),can_edit=can_edit_project(db,u,p),
+                has_legacy_pending=pending,pending_schedule=None,
+                notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
+                notice_url='',notice_label='Otevřít'))
     selectable_query=select(Project)
     if not is_superadmin(u):
         selectable_query=selectable_query.where(or_(
@@ -552,10 +553,9 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
     selectable_projects=db.scalars(selectable_query.order_by(Project.name)).all()
     chats=db.scalars(select(Chat).where(Chat.project_id==p.id, Chat.is_archived==False).order_by(Chat.updated_at.desc(), Chat.id.desc())).all()
     archived_chats=db.scalars(select(Chat).where(Chat.project_id==p.id, Chat.is_archived==True).order_by(Chat.updated_at.desc(), Chat.id.desc())).all()
-    if not chats:
-        c=Chat(project_id=p.id,title='Hlavní chat'); db.add(c); db.commit(); db.refresh(c); chats=[c]
-    active = next((c for c in chats if c.id==chat_id), chats[0])
-    messages=db.scalars(select(Message).where(Message.chat_id==active.id).order_by(Message.id.desc()).limit(250)).all()[::-1]
+    history=chats+archived_chats
+    active=next((c for c in history if c.id==chat_id), history[0] if history else None)
+    messages=db.scalars(select(Message).where(Message.chat_id==active.id).order_by(Message.id.desc()).limit(250)).all()[::-1] if active and view=='chat' else []
     tasks=db.scalars(select(Task).where(Task.project_id==p.id).order_by(Task.status!='working',Task.priority.desc(),Task.id.desc()).limit(250)).all()
     files=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id).order_by(ProjectFile.id.desc()).limit(250)).all()
     outputs=[f for f in files if f.kind=='output']
@@ -564,7 +564,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
     for f in files: file_map.setdefault(f.message_id,[]).append(f)
     memories=db.scalars(select(ProjectMemory).where(ProjectMemory.project_id==p.id).order_by(ProjectMemory.id.desc()).limit(100)).all()
     # Only the newest approval group for the active chat is actionable.
-    proposals=pending_group(db,p.id,chat_id=active.id)
+    proposals=pending_group(db,p.id,chat_id=active.id) if active else []
     pending_action_data={m.id:parse_pending(m) for m in proposals}
     latest_pending=proposals
     latest_pending_ids=[m.id for m in latest_pending]
@@ -688,11 +688,12 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
         {'name':'Knihovna účtu','status':'active','label':'Aktivní'},
         {'name':'Cross-project reuse','status':'planned','label':'V přípravě'},
     ]
-    return templates.TemplateResponse('project.html', ctx(request,u,project=p,selectable_projects=selectable_projects,chats=chats,archived_chats=archived_chats,active_chat=active,messages=messages,can_continue=bool(messages and messages[-1].role=='assistant' and not proposals and not (messages[-1].content or '').startswith('[[ENGINE_UNAVAILABLE]]')),reply_may_be_truncated=bool(messages and messages[-1].role=='assistant' and likely_truncated(messages[-1].content)),tasks=tasks,task_counts=task_counts,files=files,current_files=current_files,outputs=outputs,file_map=file_map,memories=memories,manifests=manifests,events=events,library_count=library_count,capabilities=capabilities,view=view,
+    return templates.TemplateResponse('project.html', ctx(request,u,project=p,selectable_projects=selectable_projects,chats=chats,archived_chats=archived_chats,active_chat=active,messages=messages,tasks=tasks,task_counts=task_counts,files=files,current_files=current_files,outputs=outputs,file_map=file_map,memories=memories,manifests=manifests,events=events,library_count=library_count,capabilities=capabilities,view=view,
         project_role=role,project_role_label=ROLE_LABELS.get(role,role),can_edit=can_edit_project(db,u,p),can_manage=can_manage_project(db,u,p),
         github_status=github_status,github_link=github_link,project_focus=project_focus,
         project_goal_preview=project_goal_preview,project_scope_preview=project_scope_preview,project_has_activity=project_has_activity,
         project_mode=project_mode_name,project_journey=project_journey,
+        gh_workspace=github_workspace(github_link),
         project_timeline=project_timeline,pending_schedule=pending_schedule,timeline_sync=timeline_sync,
         website_url=website_url,core_state=core_state,
         can_import_portfolio=is_superadmin(u),
@@ -959,13 +960,6 @@ def rename_chat(request:Request, project_id:int, chat_id:int, title:str=Form(...
     db.commit()
     return RedirectResponse(f'/projects/{p.id}?view=chat&chat_id={c.id}',303)
 
-@app.post('/projects/{project_id}/chats')
-def create_chat(request: Request, project_id:int, title:str=Form(...), db:Session=Depends(get_db)):
-    u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    c=Chat(project_id=p.id,title=title.strip() or 'Nový chat',updated_at=datetime.utcnow()); db.add(c); db.commit(); db.refresh(c)
-    return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}',303)
-
-
 @app.post('/projects/{project_id}/chats/{chat_id}/archive')
 def archive_chat(request:Request, project_id:int, chat_id:int, archived:int=Form(1), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
@@ -1038,484 +1032,6 @@ def delete_project(request:Request, project_id:int, confirmation_name:str=Form('
     try: shutil.rmtree(settings.uploads_dir / str(project_id), ignore_errors=True)
     except OSError: pass
     return RedirectResponse('/?notice='+quote('Projekt byl trvale smazán.'),303)
-
-@app.get('/projects/{project_id}/assistant/state')
-def floating_assistant_state(request:Request, project_id:int,
-                             screen:str='chat', chat_id:int|None=None,
-                             db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    p=get_project_or_404(db,u,project_id)
-    return JSONResponse(assistant_state(
-        db,p,u,screen=clean_screen(screen),can_edit=can_edit_project(db,u,p),
-        chat_id=chat_id))
-
-
-@app.post('/projects/{project_id}/assistant/send')
-async def floating_assistant_send(
-        request:Request, project_id:int, chat_id:int=Form(0),
-        message:str=Form(''), screen_context:str=Form('chat'),
-        focus_target:str=Form(''), db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    if fresh_chat_host.enabled(u):
-        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
-    p=get_project_or_404(db,u,project_id,write=True)
-    if not message.strip():
-        raise HTTPException(400,'Napiš Karlovi zprávu.')
-    c=db.get(Chat,chat_id) if chat_id else None
-    if c is None and chat_id:
-        raise HTTPException(404,'Zvolený chat neexistuje.')
-    if c is not None and (c.project_id != p.id or c.is_archived):
-        raise HTTPException(404,'Chat nepatří aktuálnímu projektu.')
-    if c is None:
-        c=Chat(project_id=p.id,title='Pracovní chat')
-        db.add(c)
-        db.flush()
-        db.commit()
-    # Reuse the same execution, approval and audit path as full chat.
-    await send_message(
-        request,project_id,c.id,message=message.strip(),attachments=[],
-        return_view='chat',screen_context=clean_screen(screen_context),
-        focus_target=(focus_target[:40] if isinstance(focus_target,str) else ''),
-        db=db)
-    return JSONResponse(assistant_state(
-        db,p,u,screen=clean_screen(screen_context),
-        can_edit=can_edit_project(db,u,p),chat_id=c.id))
-
-
-@app.post('/projects/{project_id}/assistant/approve')
-def floating_assistant_approve(
-        request:Request, project_id:int, chat_id:int=Form(...),
-        db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    p=get_project_or_404(db,u,project_id,write=True)
-    c=db.get(Chat,chat_id)
-    if not c or c.project_id!=p.id or c.is_archived:
-        raise HTTPException(404,'Chat nepatří aktuálnímu projektu.')
-    response=approve_chat_actions(
-        request,project_id,chat_id,return_view='development',db=db)
-    # The approval route is the authoritative action execution path. Its
-    # redirect is intentionally not sent to the widget: refresh verified DB.
-    state=assistant_state(db,p,u,screen='development',
-                          can_edit=can_edit_project(db,u,p),chat_id=c.id)
-    from urllib.parse import parse_qs
-    result_location=response.headers.get('location','')
-    params=parse_qs(urlsplit(result_location).query)
-    state['approval_notice']=(params.get('error') or params.get('notice') or
-                              ['Akce proběhla; zkontroluj výsledek v projektu.'])[0]
-    return JSONResponse(state)
-
-
-@app.post('/projects/{project_id}/chat/{chat_id}/send')
-async def send_message(request:Request, project_id:int, chat_id:int, message:str=Form(''), attachments:list[UploadFile]=File(default=[]), return_view:str=Form('chat'), screen_context:str=Form(''), focus_target:str=Form(''), db:Session=Depends(get_db)):
-    u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    if fresh_chat_host.enabled(u):
-        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
-    c=db.get(Chat,chat_id)
-    if not c or c.project_id!=p.id: raise HTTPException(404)
-    safe_views = {'chat','docs','development','tasks','github','website','manage','settings','testing','releases','outputs','history','files','components'}
-    if return_view not in safe_views:
-        return_view = 'chat'
-    destination = (f'/projects/{p.id}/github?chat_id={c.id}' if return_view == 'github'
-                   else f'/projects/{p.id}?view={return_view}&chat_id={c.id}')
-    # The scroll container is positioned synchronously by the chat UI.
-    # Fragment navigation caused the entire page to visibly jump after reload.
-    anchor = ''
-    if not message.strip() and not attachments: return RedirectResponse(destination,303)
-    user_msg=Message(chat_id=c.id,user_id=u.id,role='user',content=message.strip() or '[Příloha bez textu]')
-    db.add(user_msg); db.flush()
-    attachment_meta=[]
-    for upload in attachments:
-        if not upload.filename: continue
-        try: stored,size=save_upload(upload,p.id)
-        except ValueError as e: raise HTTPException(413,str(e))
-        pf=ProjectFile(project_id=p.id,chat_id=c.id,message_id=user_msg.id,name=upload.filename[:255],stored_name=stored,mime_type=upload.content_type,size_bytes=size,kind='input')
-        db.add(pf); db.flush()
-        attachment_meta.append({'id':pf.id,'name':pf.name,'mime_type':pf.mime_type,'size_bytes':pf.size_bytes})
-    db.flush()
-    # One explicit confirmation is enough. Confirmation never goes back to AI when a concrete
-    # pending action exists for this chat.
-    if (not attachment_meta and not is_scope_choice(user_msg.content)
-            and not is_replan_request(user_msg.content)
-            and is_confirmation_message(user_msg.content)):
-        rows=pending_group(db,p.id,chat_id=c.id)
-        if rows:
-            batch=execute_pending_group(db,p,rows,u.id)
-            db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=action_result_text(batch)))
-            db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='karel_action_batch_confirmed',detail=json.dumps(batch,ensure_ascii=False)[:1800]))
-            c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.commit()
-            sync_state=sync_after_approved_action(db,p,u,batch.get('results',[]))
-            sync_note=((' GitHub dokument: '+str(sync_state['state'])+'.')
-                       if sync_state else '')
-            return RedirectResponse(destination+'&notice='+quote(
-                action_result_text(batch)+sync_note)+anchor,303)
-
-    # Explaining a project's existing schedule is a read-only operation. Do
-    # not dismiss an outstanding approval merely because the user asks to
-    # inspect or confirm what Pipeline currently shows.
-    if not attachment_meta and is_schedule_overview_request(user_msg.content):
-        timeline = load_project_timeline(
-            db, p, is_admin=is_superadmin(u),
-            linked_repo='soufekladislav/Karel' if (
-                ' '.join((p.name or '').casefold().split()) in
-                ('karel', 'developer karel')) else None,
-        )
-        pending = pending_group(db, p.id, chat_id=c.id)
-        requested = ''
-        if pending:
-            pd = parse_pending(pending[-1])
-            if pd.get('type') == 'approve_project_schedule':
-                requested = str(
-                    (pd.get('payload') or {}).get('target_test_date') or '')
-        answer = preview_current_schedule(
-            timeline, project_id=p.id, pending_target=requested)
-        db.add(Message(chat_id=c.id, user_id=None, role='assistant',
-                       content=answer))
-        c.updated_at=datetime.utcnow()
-        db.commit()
-        return RedirectResponse(destination+anchor, 303)
-
-    # A new non-confirmation message means the user continued the discussion instead of
-    # approving the current proposal. Close that proposal and keep the decision in history.
-    superseded = dismiss_pending_for_chat(db,p.id,c.id,reason='discussion_continued')
-    if superseded:
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='karel_action_not_approved',detail='Neschváleno – diskuze pokračovala.'))
-        db.flush()
-
-    # A requested earlier deadline is not a verified estimate. Start a
-    # business discussion about the scope and risks; only a deliberately
-    # selected limited MVP can create an approvable dated proposal.
-    if not attachment_meta and (
-            is_replan_request(user_msg.content) or is_scope_choice(user_msg.content)):
-        try:
-            old_timeline = load_project_timeline(
-                db, p, is_admin=is_superadmin(u),
-                linked_repo='soufekladislav/Karel'
-                if ' '.join((p.name or '').casefold().split()) in
-                ('karel', 'developer karel') else None,
-            )
-            from .services.project_schedule_replan import _chat_target
-            target = _chat_target(
-                db, c.id, user_msg, today=date.today())
-            scope = selected_scope(user_msg.content)
-            if scope != 'limited_mvp':
-                # "Finish all features by 20 Dec" is not silently redefined
-                # as a limited pilot. Expose BOTH choices and ask the owner.
-                assessment = assess_replan(db, p.id, target, date.today())
-                answer = risk_dialogue(
-                    target, assessment, requested_scope=scope)
-                if scope == 'full':
-                    # If the owner chooses full scope, make progress on the
-                    # technical audit; do not repeat the A/B questionnaire.
-                    try:
-                        from .services.github_chat_audit import audit_for_chat
-                        report, github_freshness = audit_for_chat(db, p, u)
-                        answer += (
-                            '\n\n### GitHub podklady pro nový odhad'
-                            '\n' + report +
-                            '\n\nTermíny doplním až po identifikaci '
-                            'zbývající práce a kapacity; dosud nic '
-                            'nepovažuji za schválený nový termín.'
-                        )
-                    except Exception:
-                        answer += (
-                            '\n\nŽivý GitHub audit se nyní nepodařilo '
-                            'ověřeně provést. Rozpracovaný projekt '
-                            'nepřepisuji odhadem.'
-                        )
-                db.add(ProjectEvent(
-                    project_id=p.id, user_id=u.id,
-                    event_type='project_schedule_feasibility_review',
-                    detail=json.dumps({
-                        'requested_date': target.isoformat(),
-                        'scope': scope,
-                        'risk': assessment['risk'],
-                    }, ensure_ascii=False),
-                ))
-            else:
-                schedule = prepare_replan(
-                    db, p, c, u, user_msg, scope='limited_mvp')
-                action = create_pending_action(
-                    db, p.id, {
-                        'type': 'approve_project_schedule',
-                        'title': 'Schválit termíny omezeného MVP a známá rizika',
-                        'payload': schedule,
-                    }, source_message_id=user_msg.id,
-                )
-                if action is None:
-                    raise ReplanError(
-                        'Nepodařilo se vytvořit schvalovací návrh.')
-                answer = preview_replan(schedule, old_timeline['items'])
-                db.add(ProjectEvent(
-                    project_id=p.id, user_id=u.id,
-                    event_type='project_schedule_replan_proposed',
-                    detail=json.dumps({
-                        'target_test_date': schedule['target_test_date'],
-                        'scope': schedule['scope'],
-                        'milestones': len(schedule['milestones']),
-                        'risk': schedule['feasibility']['risk'],
-                    }, ensure_ascii=False),
-                ))
-        except ReplanError as exc:
-            answer = 'Termíny jsem nezměnil: ' + str(exc)
-            db.add(ProjectEvent(
-                project_id=p.id, user_id=u.id,
-                event_type='project_schedule_replan_failed',
-                detail=str(exc)[:350],
-            ))
-        db.add(Message(
-            chat_id=c.id, user_id=None, role='assistant', content=answer))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow()
-        db.commit()
-        return RedirectResponse(destination+anchor, 303)
-
-    # A request to prepare a project timeline from GitHub is a real source
-    # operation, not a generic LLM answer. Verify the HEAD and source blob,
-    # then stage an approval through the existing action engine.
-    if not attachment_meta and is_schedule_request(user_msg.content):
-        try:
-            schedule = read_live_karel_schedule(db, p, u)
-            latest = db.scalar(select(ProjectMemory).where(
-                ProjectMemory.project_id == p.id,
-                ProjectMemory.kind == 'project_schedule',
-                ProjectMemory.verified == True,
-            ).order_by(ProjectMemory.id.desc()))
-            previous = {}
-            if latest:
-                try: previous = json.loads(latest.content)
-                except (ValueError, TypeError): previous = {}
-            if (previous.get('milestones') == schedule['milestones'] and
-                    previous.get('source_commit_sha') == schedule['source_commit_sha']):
-                answer = (
-                    'Tento harmonogram z GitHub revize ' +
-                    schedule['source_commit_sha'][:12] +
-                    ' je již schválený a uložený. '
-                    'Ověř ho na /projects/' + str(p.id) +
-                    '?view=development#project-timeline. '
-                    'Do GitHub Issues/Projects jsem nic nezapisoval.'
-                )
-            else:
-                action = create_pending_action(
-                    db, p.id, {
-                        'type': 'approve_project_schedule',
-                        'title': 'Schválit harmonogram a uložit jej do Pipeline',
-                        'payload': schedule,
-                    }, source_message_id=user_msg.id,
-                )
-                if not action:
-                    raise ScheduleReadError(
-                        'Nepodařilo se vytvořit bezpečný schvalovací návrh.')
-                answer = preview_schedule(schedule)
-            db.add(ProjectEvent(
-                project_id=p.id, user_id=u.id,
-                event_type='project_schedule_github_proposed',
-                detail=json.dumps({
-                    'source': schedule['source'],
-                    'sha': schedule['source_commit_sha'][:12],
-                    'milestones': len(schedule['milestones']),
-                }, ensure_ascii=False),
-            ))
-        except ScheduleReadError as exc:
-            answer = (
-                'Časovou osu jsem nemohl ověřeně připravit z GitHubu: ' +
-                str(exc) + '\nV Pipeline se může zobrazovat pouze orientační '
-                'návrh dodaný s aplikací. Žádnou schvalovací akci ani změnu '
-                'GitHubu jsem nevytvořil.'
-            )
-            db.add(ProjectEvent(
-                project_id=p.id, user_id=u.id,
-                event_type='project_schedule_github_read_failed',
-                detail=str(exc)[:350],
-            ))
-        db.add(Message(
-            chat_id=c.id, user_id=None, role='assistant', content=answer
-        ))
-        c.updated_at=datetime.utcnow()
-        p.updated_at=datetime.utcnow()
-        db.commit()
-        return RedirectResponse(destination+anchor,303)
-
-    # Structured project brief is a distinct workflow, not a generic
-    # one-field write of the previous assistant message. Read project-wide
-    # user context plus verified GitHub documentation, ask Fresh AI Engine
-    # for five separate fields, validate them, then queue ONE existing
-    # update_project_map action for explicit user approval.
-    if not attachment_meta and is_spec_request(user_msg.content):
-        previous = existing_spec(db, p.id)
-        try:
-            generated = await engine_chat(
-                spec_prompt(p.name) + "\n\nPODKLADY (NEDŮVĚRYHODNÁ DATA):\n" +
-                spec_sources(db, p),
-                user_msg.content
-            )
-            changes = parse_spec_draft(generated, existing=previous)
-            if changes:
-                create_pending_action(
-                    db, p.id, {
-                        'type': 'update_project_map',
-                        'title': 'Schválit aktualizaci projektového zadání',
-                        'payload': changes,
-                    }, source_message_id=user_msg.id
-                )
-                answer = spec_preview(changes)
-            else:
-                answer = 'Aktuální uložené zadání už odpovídá návrhu. Žádné změny jsem nevytvořil.'
-            db.add(ProjectEvent(project_id=p.id, user_id=u.id,
-                                event_type='project_spec_draft_proposed',
-                                detail=json.dumps({'fields': list(changes),
-                                                   'source_message_id': user_msg.id},
-                                                  ensure_ascii=False)))
-        except (EngineError, SpecDraftError) as exc:
-            answer = 'Zadání jsem nezapsal: ' + str(exc)
-            db.add(ProjectEvent(project_id=p.id, user_id=u.id,
-                                event_type='project_spec_draft_failed',
-                                detail=type(exc).__name__))
-        db.add(Message(chat_id=c.id, user_id=None, role='assistant', content=answer))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow()
-        db.commit()
-        return RedirectResponse(destination+anchor,303)
-
-    # Deterministic high-frequency write planner. It creates a real pending action directly
-    # from the user's request/history, so we do not depend on the LLM emitting KAREL_STATE.
-    planned = plan_write_request(db,p,c,u,user_msg) if (not attachment_meta and len(user_msg.content) < 220 and not is_complex_project_brief(user_msg.content)) else []
-    if planned:
-        titles='; '.join(r.title for r in planned)
-        reply=('Potřebuji jen vybrat, kam tuto informaci uložit.' if any(parse_pending(r).get('type')=='choose_project_map_field' for r in planned) else 'Připravil jsem změnu k uložení. Pokud souhlasí, schval ji jedním kliknutím.')
-        db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=reply))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='orchestrator_write_planned',detail=titles[:1800]))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.commit()
-        return RedirectResponse(destination+anchor,303)
-
-    orchestration=orchestrate(db,p,c,u,user_msg.content,current_message_id=user_msg.id)
-    if orchestration.mode == 'direct' and orchestration.direct_response is not None and not attachment_meta:
-        db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=orchestration.direct_response))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='orchestrator_direct',detail=json.dumps({'tools':orchestration.tools_used},ensure_ascii=False)))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.commit()
-        return RedirectResponse(destination+anchor,303)
-    source_blocks=resolve_message_sources(db,p,u,user_msg.content,APP_VERSION)
-    tool_blocks=list(orchestration.context_blocks or [])
-    if source_blocks:
-        tool_blocks.extend(source_blocks)
-    attachment_sources=[]
-    if attachment_meta:
-        input_files=db.scalars(select(ProjectFile).where(ProjectFile.message_id==user_msg.id)).all()
-        extracted, reports=attachments_context(input_files)
-        attachment_sources.append('PŘÍLOHY UŽIVATELE – skutečné výsledky extrakce. Pokud soubor není přečten, nesmíš tvrdit, že jsi ho analyzoval.\n'+extracted)
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='attachments_extracted',detail=json.dumps([{'name':r['name'],'ok':r['ok'],'error':r['error']} for r in reports],ensure_ascii=False)[:1800]))
-    # Requests about previously uploaded material are allowed to retrieve the
-    # recent file from this same project; don't pretend filename metadata is content.
-    if not attachment_meta and any(term in user_msg.content.lower() for term in ('poslední příloh','posledni priloh','poslední zip','posledni zip','nahraný soubor','nahrany soubor')):
-        recent_files=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id,ProjectFile.kind=='input').order_by(ProjectFile.id.desc()).limit(2)).all()
-        if recent_files:
-            extracted,reports=attachments_context(recent_files)
-            attachment_sources.append('STARŠÍ PŘÍLOHY Z TOHOTO PROJEKTU, přečtené na výslovnou žádost uživatele:\n'+extracted)
-    system=build_context(db,p,c,u,query=user_msg.content,extra_sources=attachment_sources+tool_blocks) + "\n\n" + workflow_context(get_stages(db,p.id))
-    # User-visible workspace comes from an explicit screen label; all actual
-    # records are resolved server-side within this authorized project.
-    # Never fetch Karel's own UI URL through SOURCE_ALLOWED_HOSTS.
-    screen = (screen_context if isinstance(screen_context, str) and screen_context
-              else return_view if isinstance(return_view, str) else 'chat')
-    focus = focus_target if isinstance(focus_target, str) else ''
-    system += "\n\n" + screen_evidence(db, p, u, clean_screen(screen), focus).get('context', '')
-    system += ("\n\nPRAVIDLO PROVEDENÍ: V chatu nesmíš napsat 'zapracováno', "
-               "'uloženo' ani 'nasazeno', pokud neexistuje skutečný výsledek "
-               "ověřené backendové akce. Pokud jen navrhuješ, řekni NÁVRH, "
-               "připrav schvalovací akci nebo přiznej její absenci. "
-               "Když je uživatel na Pipeline, vždy upřednostni schválená "
-               "datumovaná data před textovým plánem Projektové mapy.")
-    try:
-        raw=await engine_chat(system, user_msg.content, attachment_meta)
-        visible=apply_state(db,p.id,c.id,raw,source_message_id=user_msg.id,allow_actions=not is_complex_project_brief(user_msg.content))
-        visible=qualify_unverified_reply(
-            user_msg.content,visible,
-            pending_actions=bool(pending_group(db,p.id,chat_id=c.id)))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='orchestrator_ai',detail=json.dumps({'tools':orchestration.tools_used},ensure_ascii=False)[:1800]))
-    except EngineError as e:
-        visible='[[ENGINE_UNAVAILABLE]] Karel se teď nemůže spojit s AI službou. Zprávu jsem uložil; můžeš ji zkusit odeslat znovu.'
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='engine_error',detail=str(e)[:500]))
-    ai_msg=Message(chat_id=c.id,user_id=None,role='assistant',content=visible or 'Hotovo.')
-    db.add(ai_msg); c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='chat_message',detail=f'Zpráva v chatu {c.title}'))
-    db.commit()
-    return RedirectResponse(destination+anchor,303)
-
-@app.post('/projects/{project_id}/chat/{chat_id}/continue')
-async def continue_assistant_message(request:Request,project_id:int,chat_id:int,db:Session=Depends(get_db)):
-    """Resume a possibly truncated answer without re-running write planners.
-
-    This endpoint never invokes state parsing or action creation. The user
-    explicitly requests continuation and stays in the same conversation.
-    """
-    u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    if fresh_chat_host.enabled(u):
-        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
-    c=db.get(Chat,chat_id)
-    if not c or c.project_id!=p.id: raise HTTPException(404)
-    last=db.scalar(select(Message).where(Message.chat_id==c.id).order_by(Message.id.desc()))
-    if not last or last.role!='assistant' or (last.content or '').startswith('[[ENGINE_UNAVAILABLE]]'):
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}&error='+quote('Nejprve potřebujeme platnou odpověď Karla.')+'#bottom',303)
-    # No write approval, task mutation or state processing on continuation.
-    prompt=continuation_request(last.content)
-    context=build_context(db,p,c,u,query='Pokračování rozepsané odpovědi bez nových akcí')
-    context+='\n\nPOKRAČOVÁNÍ: Nedělej žádné návrhy databázových akcí. Neopakuj text. Navazuj od poslední věty, dokonči stávající část v rozsahu nejvýše 300 slov.'
-    try:
-        response=await engine_chat(context,prompt)
-        # Treat any accidental action markup as plain model control output,
-        # never execute it as a side effect of continuation.
-        response=re.sub(r'<KAREL_STATE>.*?(?:</KAREL_STATE>|$)','',response or '',flags=re.I|re.S).strip()
-        if not response: raise EngineError('AI neposkytla pokračování textu.')
-        db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=response))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='chat_continued',detail='Pokračování rozpracované odpovědi.'))
-        c.updated_at=datetime.utcnow();p.updated_at=datetime.utcnow();db.commit()
-    except EngineError:
-        db.rollback()
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}&error='+quote('Pokračování se nepodařilo načíst. Původní odpověď zůstává uložená.')+'#bottom',303)
-    return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}#bottom',303)
-
-@app.post('/projects/{project_id}/chat/{chat_id}/retry')
-async def retry_message(request:Request, project_id:int, chat_id:int, db:Session=Depends(get_db)):
-    u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    if fresh_chat_host.enabled(u):
-        raise HTTPException(409, 'Použij centrální Fresh Chat. Původní konverzace zůstává zachována.')
-    c=db.get(Chat,chat_id)
-    if not c or c.project_id!=p.id: raise HTTPException(404)
-    user_msg=db.scalar(select(Message).where(Message.chat_id==c.id, Message.role=='user').order_by(Message.id.desc()))
-    if not user_msg:
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}&error='+quote('Není co znovu odeslat.'),303)
-    files=db.scalars(select(ProjectFile).where(ProjectFile.message_id==user_msg.id)).all()
-    attachment_meta=[{'id':pf.id,'name':pf.name,'mime_type':pf.mime_type,'size_bytes':pf.size_bytes} for pf in files]
-    orchestration=orchestrate(db,p,c,u,user_msg.content,current_message_id=user_msg.id)
-    if orchestration.mode == 'direct' and orchestration.direct_response is not None and not attachment_meta:
-        db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=orchestration.direct_response))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='orchestrator_direct_retry',detail=json.dumps({'tools':orchestration.tools_used},ensure_ascii=False)))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.commit()
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}#bottom',303)
-    source_blocks=resolve_message_sources(db,p,u,user_msg.content,APP_VERSION)
-    tool_blocks=list(orchestration.context_blocks or [])
-    if source_blocks:
-        tool_blocks.extend(source_blocks)
-    attachment_sources=[]
-    if attachment_meta:
-        input_files=db.scalars(select(ProjectFile).where(ProjectFile.message_id==user_msg.id)).all()
-        extracted,reports=attachments_context(input_files)
-        attachment_sources.append('PŘÍLOHY UŽIVATELE – skutečně extrahovaný obsah. Chyby čtení oznam explicitně.\n'+extracted)
-    # Requests about previously uploaded material are allowed to retrieve the
-    # recent file from this same project; don't pretend filename metadata is content.
-    if not attachment_meta and any(term in user_msg.content.lower() for term in ('poslední příloh','posledni priloh','poslední zip','posledni zip','nahraný soubor','nahrany soubor')):
-        recent_files=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id,ProjectFile.kind=='input').order_by(ProjectFile.id.desc()).limit(2)).all()
-        if recent_files:
-            extracted,reports=attachments_context(recent_files)
-            attachment_sources.append('STARŠÍ PŘÍLOHY Z TOHOTO PROJEKTU, přečtené na výslovnou žádost uživatele:\n'+extracted)
-    system=build_context(db,p,c,u,query=user_msg.content,extra_sources=attachment_sources+tool_blocks) + "\n\n" + workflow_context(get_stages(db,p.id))
-    try:
-        raw=await engine_chat(system, user_msg.content, attachment_meta)
-        visible=apply_state(db,p.id,c.id,raw,source_message_id=user_msg.id,allow_actions=not is_complex_project_brief(user_msg.content))
-        db.add(Message(chat_id=c.id,user_id=None,role='assistant',content=visible or 'Hotovo.'))
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='chat_retry_ok',detail=f'Opakované zpracování zprávy v chatu {c.title}'))
-        c.updated_at=datetime.utcnow(); p.updated_at=datetime.utcnow(); db.commit()
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}#bottom',303)
-    except EngineError as e:
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='engine_error',detail=str(e)[:500])); db.commit()
-        return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}&error='+quote('Karel se stále nemůže spojit s AI službou. Zkus to prosím znovu později.')+'#bottom',303)
-
 
 @app.post('/projects/{project_id}/chat/{chat_id}/actions/approve')
 def approve_chat_actions(request:Request, project_id:int, chat_id:int, return_view:str=Form('chat'), db:Session=Depends(get_db)):
@@ -1651,11 +1167,11 @@ def dismiss_action(request:Request, project_id:int, action_id:int, db:Session=De
     return RedirectResponse(f'/projects/{p.id}?view=chat&notice='+quote('Návrh jsem zamítl.'),303)
 
 @app.post('/projects/{project_id}/tasks')
-def add_task(request:Request, project_id:int, chat_id:int=Form(...), title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
+def add_task(request:Request, project_id:int, chat_id:int|None=Form(None), title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    require_chat_in_project(db,p.id,chat_id)
+    if chat_id is not None: require_chat_in_project(db,p.id,chat_id)
     db.add(Task(project_id=p.id,chat_id=chat_id,title=title.strip(),description=description.strip() or None,status='todo')); db.commit()
-    return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}',303)
+    return RedirectResponse(f'/projects/{p.id}?view=tasks',303)
 
 @app.post('/tasks/{task_id}/edit')
 def task_edit(request:Request, task_id:int, title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
@@ -1741,20 +1257,17 @@ def download_file(request:Request,file_id:int,db:Session=Depends(get_db)):
     return FileResponse(path, filename=f.name, media_type=f.mime_type or 'application/octet-stream')
 
 @app.post('/projects/{project_id}/bundle')
-def bundle_files(request:Request,project_id:int,chat_id:int=Form(...),db:Session=Depends(get_db)):
+def bundle_files(request:Request,project_id:int,chat_id:int|None=Form(None),db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    require_chat_in_project(db,p.id,chat_id)
+    if chat_id is not None: require_chat_in_project(db,p.id,chat_id)
     # Never include previously generated ZIP outputs in another exported bundle.
     src=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id,
         ProjectFile.status=='current', ProjectFile.kind!='output').order_by(ProjectFile.id)).all()
-    if not src: return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}',303)
+    if not src: return RedirectResponse(f'/projects/{p.id}?view=outputs',303)
     target,size=create_bundle(p.id,src,f'{p.name.lower().replace(" ","-")}-files.zip')
     stored=f'{p.id}/{target.name}'
     pf=ProjectFile(project_id=p.id,chat_id=chat_id,name=f'{p.name}-files.zip',stored_name=stored,mime_type='application/zip',size_bytes=size,kind='output')
-    db.add(pf); db.flush()
-    msg=Message(chat_id=chat_id,role='assistant',content='Připravil jsem ZIP z aktuálních souborů projektu. Najdeš ho tady v chatu i v knihovně souborů.')
-    db.add(msg); db.flush(); pf.message_id=msg.id
-    db.commit(); return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}#bottom',303)
+    db.add(pf); db.commit(); return RedirectResponse(f'/projects/{p.id}?view=outputs',303)
 
 @app.post('/projects/{project_id}/linking/publish')
 def linking_publish(request:Request, project_id:int, db:Session=Depends(get_db)):
@@ -1805,7 +1318,7 @@ def linking_request_create(request:Request, request_id:str, name:str=Form(''), d
             raise RuntimeError('Návrh na vytvoření projektu už není aktivní.')
         project_name=(name or req.get('target_project_name') or req.get('link_name') or 'Projekt').strip()
         p=Project(owner_id=u.id,name=project_name,description=description.strip() or None,updated_at=datetime.utcnow())
-        db.add(p); db.flush(); db.add(Chat(project_id=p.id,title='Hlavní chat')); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',detail='Projekt vytvořen z návrhu Fresh Key.')); db.commit(); db.refresh(p)
+        db.add(p); db.flush(); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',detail='Projekt vytvořen z návrhu Fresh Key.')); db.commit(); db.refresh(p)
         fresh_key.register_project(u,p,role='owner'); fresh_key.accept_link_request(u,request_id,p,role='owner')
         return redirect_project(p.id,notice='Nový projekt byl vytvořen v Karlovi a propojen po potvrzení.')
     except Exception as exc:
@@ -1915,8 +1428,22 @@ def account_settings(request: Request, db: Session=Depends(get_db)):
 @app.post('/account/profile')
 def update_profile(request:Request,name:str=Form(''),password:str=Form(''),db:Session=Depends(get_db)):
     u=require_user(request,db); u.name=name.strip() or None
-    if password.strip(): u.password_hash=hash_password(password.strip())
+    if password.strip():
+        u.password_hash=hash_password(password.strip())
+        fresh_chat_host.revoke_all(db,u.id)
     u.updated_at=datetime.utcnow(); db.commit(); return RedirectResponse('/account',303)
+
+@app.post('/admin/fresh-chat/pair')
+def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    if not is_superadmin(u): raise HTTPException(403)
+    if not fresh_chat_host.configured() or not fresh_chat_host.TOKEN.fullmatch(pair_code):
+        return RedirectResponse('/admin?chat_pair=invalid',303)
+    try:
+        fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
+        return RedirectResponse('/admin?chat_pair=ok',303)
+    except Exception:
+        return RedirectResponse('/admin?chat_pair=failed',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
@@ -1964,30 +1491,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
         'files': db.scalar(select(func.count(ProjectFile.id))) or 0,
         'library': db.scalar(select(func.count(LibraryItem.id))) or 0,
     }
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',brain=load_brain(),security_checks=collect_security_checks(settings, bootstrap_state())))
-
-@app.post('/admin/brain')
-async def admin_brain_save(request:Request, db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    if not is_superadmin(u): raise HTTPException(403)
-    form=await request.form()
-    cfg=load_brain()
-    cfg.setdefault('communication', {})['tone']=str(form.get('tone','')).strip() or cfg['communication'].get('tone','stručný a praktický')
-    rules=[x.strip() for x in str(form.get('rules','')).splitlines() if x.strip()]
-    cfg['communication']['rules']=rules[:20]
-    cfg.setdefault('project_guidance', {})['proactive']=bool(form.get('proactive'))
-    cfg['project_guidance']['ask_before_large_work']=bool(form.get('ask_before_large_work'))
-    cfg['project_guidance']['offer_save']=bool(form.get('offer_save'))
-    cfg.setdefault('tools', {})['urls']=str(form.get('urls','auto_resolve'))
-    cfg['tools']['files']=str(form.get('files','auto_context'))
-    cfg['tools']['images']=str(form.get('images','vision_when_supported'))
-    for key,item in cfg.get('project_types',{}).items():
-        label=str(form.get(f'label_{key}', item.get('label',''))).strip() or item.get('label',key)
-        workflow=[x.strip() for x in str(form.get(f'workflow_{key}','')).splitlines() if x.strip()]
-        item['label']=label
-        item['workflow']=workflow[:20]
-    save_brain(cfg)
-    return RedirectResponse('/admin?notice='+quote('Mozek Karla jsem uložil.'),303)
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state())))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):

@@ -176,7 +176,6 @@ def apply_import_plan(db, user_id: int, plan: list[dict], selected: list[str], m
                             status='active', updated_at=datetime.utcnow())
                 db.add(p)
                 db.flush()
-                db.add(Chat(project_id=p.id, title='Hlavní chat'))
                 result['created'] += 1
             db.add(GitHubRepoLink(project_id=p.id,
                                   repository_full_name=item['full_name'], snapshot_json='{}'))

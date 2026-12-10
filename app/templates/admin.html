@@ -21,33 +21,10 @@
     <div class="card"><h3>Vytvořit uživatele</h3><form method="post" action="/admin/users" class="form-grid"><label>E-mail<input type="email" name="email" required></label><label>Jméno<input name="name"></label><label>Heslo<input type="password" name="password" required></label><label>Role<select name="role"><option value="user">Uživatel</option><option value="superadmin">Supersprávce</option></select></label><div><button class="btn primary">Vytvořit účet</button></div></form></div>
   </div>
 
-  <section class="card brain-admin">
-    <div class="section-title"><div><h3>Mozek Karla</h3><p class="muted">Pravidla komunikace, práce se zdroji a workflow typů projektů. Platí globálně pro Karla.</p></div><span class="state-pill active">Aktivní</span></div>
-    <form method="post" action="/admin/brain" class="form-grid">
-      <label>Tón komunikace<input name="tone" value="{{ brain.communication.tone }}" placeholder="stručný, praktický…"></label>
-      <label>Komunikační pravidla<textarea name="rules" rows="6">{{ brain.communication.rules|join('
-') }}</textarea></label>
-      <div class="brain-options">
-        <label class="check"><input type="checkbox" name="proactive" {% if brain.project_guidance.proactive %}checked{% endif %}> Aktivně upozorňovat na chybějící zadání a zdroje</label>
-        <label class="check"><input type="checkbox" name="ask_before_large_work" {% if brain.project_guidance.ask_before_large_work %}checked{% endif %}> Před velkou prací položit max. 2 důležité otázky</label>
-        <label class="check"><input type="checkbox" name="offer_save" {% if brain.project_guidance.offer_save %}checked{% endif %}> Nabízet uložení zadání, rozhodnutí a projektové mapy</label>
-      </div>
-      <div class="form-grid cols3">
-        <label>Odkazy<select name="urls"><option value="auto_resolve" {% if brain.tools.urls=='auto_resolve' %}selected{% endif %}>Automaticky načíst</option><option value="manual" {% if brain.tools.urls=='manual' %}selected{% endif %}>Jen na vyžádání</option></select></label>
-        <label>Soubory<select name="files"><option value="auto_context" {% if brain.tools.files=='auto_context' %}selected{% endif %}>Automaticky vyhodnotit</option><option value="manual" {% if brain.tools.files=='manual' %}selected{% endif %}>Jen na vyžádání</option></select></label>
-        <label>Obrázky<select name="images"><option value="vision_when_supported" {% if brain.tools.images=='vision_when_supported' %}selected{% endif %}>Poslat na vision, pokud je dostupné</option><option value="metadata_only" {% if brain.tools.images=='metadata_only' %}selected{% endif %}>Jen metadata</option></select></label>
-      </div>
-      <div class="brain-workflows">
-        <h4>Typy projektů a workflow</h4>
-        {% for key,item in brain.project_types.items() %}
-        <div class="workflow-edit"><label>Název<input name="label_{{ key }}" value="{{ item.label }}"></label><label>Workflow – jeden krok na řádek<textarea name="workflow_{{ key }}" rows="6">{{ item.workflow|join('
-') }}</textarea></label></div>
-        {% endfor %}
-      </div>
-      <div><button class="btn primary">Uložit mozek Karla</button></div>
-    </form>
+  <section class="card"><h3>Fresh Chat · připojení aplikace</h3><p>Jednorázový kód ze Superadminu Fresh Chatu; použije se stávající provozní klíč Karla. Žádné ruční mapování účtů.</p>
+  {% if request.query_params.get('chat_pair') == 'ok' %}<p role="status">Fresh Chat potvrdil párování. Ověř živý kontext.</p>{% elif request.query_params.get('chat_pair') %}<p role="alert">Párování nebylo potvrzeno. Ověř konfiguraci, kód a kredity.</p>{% endif %}
+  <form method="post" action="/admin/fresh-chat/pair" class="form-grid"><label>Jednorázový kód<input name="pair_code" type="password" autocomplete="off" minlength="40" maxlength="128" required></label><button class="btn primary">Spárovat Fresh Chat</button></form>
   </section>
-
   <div class="card"><h3>Správa uživatelů</h3><div class="admin-users">{% for x in users %}<div class="admin-user"><div><b>{{ x.name or x.email }}</b><span>{{ x.email }} · od {{ x.created_at.strftime('%d.%m.%Y') if x.created_at else '—' }}</span></div><form method="post" action="/admin/users/{{ x.id }}/role"><select name="role" {% if x.email=='soufek@freshcrackers.cz' %}disabled{% endif %}><option value="user" {{ 'selected' if x.role!='superadmin' }}>Uživatel</option><option value="superadmin" {{ 'selected' if x.role=='superadmin' }}>Supersprávce</option></select>{% if x.email!='soufek@freshcrackers.cz' %}<button class="btn small">Uložit</button>{% else %}<span class="owner-badge">hlavní supersprávce</span>{% endif %}</form></div>{% endfor %}</div></div>
 </div>
 {% endblock %}

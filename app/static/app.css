@@ -905,3 +905,19 @@ html,body{font-family:Poppins,Arial,sans-serif;font-size:14px;line-height:1.6}
     display:block !important;
   }
 }
+
+/* GitHub workflow: one navigation, compact real-data surfaces */
+.karel-dev-workspace{width:min(100%,1300px);margin:auto;padding:24px;min-width:0}
+.dev-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}
+.dev-kpis>a,.dev-kpis>div,.dev-panel{background:#fff;border:1px solid #dce3d6;border-radius:12px;padding:18px;color:inherit;text-decoration:none}
+.dev-kpis strong{display:block;font-size:1.45rem;margin-top:8px}.dev-kpis small,.dev-source,.dev-issue small{color:#66736b;font-size:.78rem}
+.dev-panel{margin:14px 0}.dev-panel h3{margin:0 0 12px}.dev-panel p{margin:8px 0}
+.dev-source,.dev-board-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 14px}
+.dev-kanban{display:grid;grid-template-columns:repeat(5,minmax(190px,1fr));gap:10px;overflow-x:auto;align-items:start;padding-bottom:12px}
+.dev-lane{background:#e8ece6;border-radius:10px;padding:10px;min-height:120px}.dev-lane h3{font-size:.9rem;margin:0 0 10px;display:flex;justify-content:space-between}.dev-issue{display:flex;flex-direction:column;gap:6px;border:1px solid #dce3d6;background:#fff;border-radius:8px;padding:12px;margin-bottom:8px;color:inherit;text-decoration:none;font-size:.85rem}.dev-issue[hidden]{display:none!important}.dev-empty{font-size:.8rem;color:#68736b}
+.karel-more>a{display:block;padding:7px 10px}.karel-chat-resize{position:absolute;left:0;top:0;bottom:0;width:8px;cursor:ew-resize;background:transparent;border:0;touch-action:none;z-index:2}
+@media(max-width:767px){.karel-dev-workspace{padding:14px}.karel-chat-resize{display:none}.dev-kanban{grid-template-columns:repeat(5,230px)}}
+
+@media(max-width:767px){
+  #karel-fresh-chat-drawer{position:fixed;inset:0 auto auto 0;width:100vw;height:100dvh;max-height:100dvh;min-height:0;border-radius:0}
+}
