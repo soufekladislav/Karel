@@ -949,3 +949,5 @@ html,body{font-family:Poppins,Arial,sans-serif;font-size:14px;line-height:1.6}
   .page.project-page .project-app,.page.project-page .project-app.with-context-chat{height:auto!important;min-height:calc(100dvh - 52px)!important}
   .page.project-page .project-content{height:auto!important;overflow:visible!important}
 }
+
+.library-search-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:15px 0}.library-search-row>span{font-size:.82rem;color:#66736b}.library-search-row .fresh-search{max-width:620px}
