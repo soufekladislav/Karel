@@ -1,6 +1,6 @@
 """Persistence for GitHub read-only snapshots. GitHub remains source of truth."""
 from datetime import datetime
-from .github_snapshot_codec import encode_snapshot
+from .github_snapshot_codec import encode_snapshot,decode_snapshot
 
 from sqlalchemy import select
 from ..models import GitHubRepoLink, ProjectEvent
@@ -15,6 +15,10 @@ def upsert_snapshot(db, project_id: int, user_id: int, snapshot: dict) -> GitHub
     if link is None:
         link = GitHubRepoLink(project_id=project_id, repository_full_name=repo)
         db.add(link)
+    if link.repository_full_name.casefold()==repo.casefold():
+        previous=decode_snapshot(link.snapshot_json)
+        if previous.get("selected_board_id"):
+            snapshot=dict(snapshot,selected_board_id=previous["selected_board_id"])
     link.repository_full_name = repo
     link.snapshot_json = encode_snapshot(snapshot)
     link.last_synced_at = datetime.utcnow()
