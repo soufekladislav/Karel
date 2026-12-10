@@ -84,3 +84,14 @@ def page(db, app_code=None, user_id=None, after_id=0, limit=100):
     rows=db.scalars(q.order_by(FreshFeedback.id).limit(limit+1)).all()
     return dict(records=[serialize(r) for r in rows[:limit]],has_more=len(rows)>limit,
                 next_after_id=rows[min(len(rows),limit)-1].id if rows else after_id)
+
+
+def inbox(db, app_code=None, user_id=None, status=None, before_id=0, limit=100):
+    q=select(FreshFeedback)
+    if app_code is not None: q=q.where(FreshFeedback.app_code==app_code)
+    if user_id is not None: q=q.where(FreshFeedback.user_id==user_id)
+    if status in STATUSES: q=q.where(FreshFeedback.status==status)
+    if before_id>0: q=q.where(FreshFeedback.id<before_id)
+    rows=db.scalars(q.order_by(FreshFeedback.id.desc()).limit(limit+1)).all()
+    return dict(records=[serialize(r) for r in rows[:limit]],has_more=len(rows)>limit,
+                next_before_id=rows[min(len(rows),limit)-1].id if rows else 0)
