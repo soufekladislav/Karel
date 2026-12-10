@@ -31,7 +31,7 @@
         <div class="karel-library-examples">
           <span>Vzhled a UX standardy</span><span>Technické postupy</span><span>Opakovaně používané soubory</span>
         </div>
-        <p class="karel-library-limit">Verzování a automatické přebírání hotových komponent z repozitářů teprve připravujeme. Dnešní knihovna umí evidovat vlastní položky a přílohy.</p>
+        <p class="karel-library-limit">Sdílené verze komponent jsou výše. Automatické prověřování a přebírání externího kódu zatím není aktivní.</p>
         <button class="btn primary" type="button" onclick="toggle('library-add');document.querySelector('#library-add input[name=title]')?.focus()">Přidat první položku</button>
       </section>{% endif %}
       {% endfor %}</div>{% if pages>1 %}<nav class="library-search-row" aria-label="Stránky knihovny">{% if page>1 %}<a href="{{ previous_url }}">Předchozí</a>{% endif %}<span>Strana {{ page }} z {{ pages }}</span>{% if page<pages %}<a href="{{ next_url }}">Další</a>{% endif %}</nav>{% endif %}</div>
