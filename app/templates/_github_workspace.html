@@ -33,6 +33,28 @@
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
+    <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css">
+    <div class="library-search-row">
+      <form class="fresh-search" data-fresh-search data-suggest-url="/projects/{{ project.id }}/github/issues/suggest" data-csrf="{{ issue_csrf|default('') }}" method="get" action="/projects/{{ project.id }}">
+        <input type="hidden" name="view" value="tasks">
+        <input type="search" name="q" value="{{ issue_query|default('') }}" maxlength="160" autocomplete="off" placeholder="Hledat Issues na GitHubu…" aria-label="Hledat Issues" aria-controls="issue-search-results" aria-expanded="false">
+        <select name="state" data-search-scope="text" aria-label="Stav Issue">{% for value,label in [('all','Všechny'),('open','Otevřené'),('closed','Uzavřené')] %}<option value="{{ value }}" {% if issue_state|default('all')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        <button class="btn secondary small" type="submit">Hledat</button>
+        <div id="issue-search-results" class="fresh-search-panel" data-search-panel hidden><div class="fresh-search-status" data-search-status role="status" aria-live="polite"></div><div class="fresh-search-items" data-search-items></div><button class="btn small" type="submit">Hledat přímo na GitHubu</button></div>
+      </form>
+      {% if issue_search %}<a href="/projects/{{ project.id }}?view=tasks">Zrušit filtr</a>{% endif %}
+    </div>
+    <script defer src="/static/library/fresh-search-filter/v1/search-filter.js"></script>
+    {% if issue_search %}
+    <section class="dev-panel">
+      <h3>{{ issue_search.total }} {{ 'shod na GitHubu' if issue_search.source=='github' else 'shod v uloženém snímku' }}</h3>
+      <p class="dev-source">{{ 'Zdroj: GitHub Issues API · stav Issue, nikoli stav karty Projects v2.' if issue_search.source=='github' else 'GitHub nedostupný – neúplná lokální náhrada.' }}</p>
+      {% if issue_search.error %}<p role="alert">{{ issue_search.error }}</p>{% endif %}
+      {% if issue_search.partial %}<p>Výsledky mohou být neúplné. Zúž hledání nebo ověř přímo na GitHubu.</p>{% endif %}
+      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}<a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
+      <nav aria-label="Stránky výsledků">{% if issue_page>1 %}<a class="btn small" href="{{ issue_previous }}">Předchozí</a>{% endif %} Stránka {{ issue_page }} {% if issue_search.more %}<a class="btn small" href="{{ issue_next }}">Další</a>{% endif %}</nav>
+    </section>
+    {% else %}
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
     <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>
@@ -56,6 +78,7 @@
         </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>
     <script src="/static/karel-kanban.js?v=1" defer></script>
+    {% endif %}
   {% else %}
     <div class="dev-kpis"><div><small>Produkce · nasazený build</small><strong>Neověřeno</strong></div><div><small>Staging · testovaný build</small><strong>Neověřeno</strong></div></div>
     <section class="dev-panel"><h3>Aktuální a nadcházející release</h3>

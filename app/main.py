@@ -44,6 +44,7 @@ import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
 from .services.github_workspace import workspace as github_workspace, LANES as GITHUB_LANES
+from .services import github_issue_search
 from .services.github_board_write import move_issue
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
@@ -565,9 +566,40 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
         mode=project_mode(spec.get('project_type'),github_linked=bool(link))
         if mode=='github':
             pending=bool(pending_group(db,p.id))
+            board=github_workspace(link)
+            issue_search=None
+            q=""
+            state="all"
+            page=1
+            if view=="tasks":
+                try:
+                    q=github_issue_search.clean_query(request.query_params.get("q",""))
+                    state=request.query_params.get("state","all")
+                    page=int(request.query_params.get("page","1"))
+                    if state not in ("all","open","closed") or not 1<=page<=34:raise ValueError("Neplatný filtr.")
+                except ValueError as exc:
+                    raise HTTPException(400,str(exc))
+                if q or state!="all":
+                    if link:
+                        private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
+                        repo=link.repository_full_name
+                        try:
+                            allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
+                            with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
+                                issue_search=github_issue_search.live_search(reader,repo,allowed,q,state,page)
+                        except GitHubSyncError as exc:
+                            issue_search=github_issue_search.cached_result(board,q,state,page,str(exc)[:250])
+                        except ValueError as exc:
+                            raise HTTPException(400,str(exc))
+                    else:
+                        issue_search=github_issue_search.cached_result(board,q,state,page,"Projekt nemá připojený GitHub.")
+            token=request.scope.get("session",{}).setdefault("issue_search_csrf",secrets.token_urlsafe(32)) if view=="tasks" else ""
             return templates.TemplateResponse('project.html',ctx(request,u,
                 project=p,view=view,project_mode=mode,project_spec=spec,
-                gh_workspace=github_workspace(link),can_edit=can_edit_project(db,u,p),
+                gh_workspace=board,can_edit=can_edit_project(db,u,p),
+                issue_search=issue_search,issue_query=q,issue_state=state,issue_page=page,issue_csrf=token,
+                issue_previous="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page-1}),
+                issue_next="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page+1}),
                 github_can_move=github_board_write_allowed(u,p,link),
                 github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
@@ -1699,6 +1731,26 @@ def project_manifest_save(request:Request,project_id:int,url:str=Form(...),db:Se
 @app.get('/engine/status')
 async def engine_status(request:Request,db:Session=Depends(get_db)):
     require_user(request,db); ok,detail=await engine_health(); return JSONResponse({'ok':ok,'detail':detail})
+
+
+@app.post('/projects/{project_id}/github/issues/suggest')
+def github_issue_suggest(request:Request,project_id:int,body:dict,db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id)
+    expected=request.session.get("issue_search_csrf","")
+    supplied=request.headers.get("X-CSRF-Token","")
+    if not expected or not hmac.compare_digest(expected.encode(),supplied.encode()):
+        raise HTTPException(403)
+    try:
+        q=github_issue_search.clean_query(body.get("q",""))
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+    state=body.get("state","all")
+    if state not in ("all","open","closed"):raise HTTPException(400)
+    if len(q)<2:return JSONResponse({"results":[],"has_more":False},headers={"Cache-Control":"no-store"})
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    return JSONResponse(github_issue_search.suggestions(github_workspace(link),p.id,q,state),
+                        headers={"Cache-Control":"no-store"})
 
 
 # GitHub P1 – manual read-only repo snapshot, no writes to external GitHub.

@@ -10,14 +10,15 @@ BUILTIN_COMPONENTS = (
     {
         "id": "fresh-search-filter",
         "title": "Fresh Search Filter",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "category": "UI / vyhledávání",
         "status": "standard schválen · provozní přejímka čeká",
-        "description": "Sdílené vyhledávací a filtrovací pole. Rychlé návrhy, úplné výsledky, stránkování, zrušení filtru, přístupová práva a klávesnice.",
+        "description": "Jednotné vyhledávání a filtrování přímo ve zdroji (IMAP, GitHub Issues, další API). Rychlé lokální návrhy, stránkování, počty ze zdroje, rozlišení neúplného snímku a přístupová práva.",
         "tags": ("search", "filter", "autocomplete", "vyhledávání", "filtrování", "návrhy", "JavaScript", "CSS", "Ema"),
         "source": "https://github.com/soufekladislav/Ema/pull/122",
         "source_label": "Ema PR #122",
         "spec": "/static/library/fresh-search-filter/v1/README.md",
+        "source_adapter": "GitHub Issues API",
         "assets": (
             {"label": "JavaScript", "url": "/static/library/fresh-search-filter/v1/search-filter.js"},
             {"label": "CSS", "url": "/static/library/fresh-search-filter/v1/search-filter.css"},
