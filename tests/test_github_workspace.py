@@ -43,5 +43,42 @@ class GitHubWorkspaceTests(unittest.TestCase):
         html=tpl.render(view="testing",project=SimpleNamespace(id=1,name="Example"),gh_workspace=self.board,project_spec={},can_edit=True)
         self.assertIn("Neověřeno",html)
         self.assertIn("GitHub release není důkaz nasazení",html)
+    def test_project_route_uses_real_template_without_legacy_initialization(self):
+        from unittest.mock import patch
+        from starlette.requests import Request
+        from sqlalchemy import create_engine, select, func
+        from sqlalchemy.orm import sessionmaker
+        from app.database import Base
+        from app.models import User, Project, GitHubRepoLink, Chat, ProjectStage
+        from app import main
+        engine=create_engine("sqlite+pysqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        with sessionmaker(bind=engine)() as db:
+            user=User(email="owner@example.invalid",password_hash="x",role="user")
+            db.add(user); db.flush()
+            project=Project(owner_id=user.id,name="Example")
+            db.add(project); db.flush()
+            db.add(GitHubRepoLink(project_id=project.id,repository_full_name=self.link.repository_full_name,
+                                 snapshot_json=self.link.snapshot_json))
+            db.commit()
+            request=Request({"type":"http","method":"GET","path":"/projects/"+str(project.id),
+                             "query_string":b"","headers":[],"scheme":"https","server":("example.invalid",443)})
+            def context(request,user,**extra):
+                return dict(request=request,user=user,app_name="Karel",sidebar_projects=[project],
+                            fresh_chat_pilot=False,fresh_chat_app_code="karel",**extra)
+            with patch.object(main,"require_user",return_value=user), patch.object(main,"ctx",side_effect=context), \
+                 patch.object(main,"project_link_state",side_effect=AssertionError("legacy network call")):
+                for view, expected in (("development","v2"),("docs","Technical description"),("tasks","Fix UI"),("testing","2026-12-20")):
+                    with self.subTest(view=view):
+                        response=main.project_view(request,project.id,view=view,db=db)
+                        html=response.body.decode()
+                        self.assertEqual(response.status_code,200)
+                        self.assertIn(expected,html)
+                        self.assertNotIn('class="karel-workspace-tabs"',html)
+                        self.assertNotIn("Projektové workflow · 7 etap",html)
+            self.assertEqual(db.scalar(select(func.count(Chat.id))),0)
+            self.assertEqual(db.scalar(select(func.count(ProjectStage.id))),0)
+        engine.dispose()
+
 if __name__=="__main__":
     unittest.main()
