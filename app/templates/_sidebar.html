@@ -38,6 +38,7 @@
 </nav>
 <nav class="side-bottom unified-bottom karel-side-footer" aria-label="Nabídka aplikace">
   <a href="/library" {% if request.url.path=='/library' %}aria-current="page"{% endif %}>Knihovna</a>
+  <a href="/feedback" {% if request.url.path=='/feedback' %}aria-current="page"{% endif %}>Zpětná vazba</a>
   <a href="/settings" {% if request.url.path=='/settings' %}aria-current="page"{% endif %}>Nastavení</a>
   {% if user.role=='superadmin' or user.email=='soufek@freshcrackers.cz' %}<a href="/admin" {% if request.url.path=='/admin' %}aria-current="page"{% endif %}>Admin konzole</a>{% endif %}
   <a class="karel-account-link" href="/account" {% if request.url.path=='/account' %}aria-current="page"{% endif %}><span>{{ user.name or user.email }}</span><small>Můj účet</small></a>
