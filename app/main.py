@@ -636,6 +636,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                 issue_previous="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page-1}),
                 issue_next="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page+1}),
                 github_can_move=github_board_write_allowed(u,p,link),
+                github_can_edit_docs=github_document_write_allowed(u,p,link),
                 github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
                 notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
@@ -1843,6 +1844,57 @@ def github_issue_editor_context(request,db,project_id,number):
     if not github_board_write_allowed(u,p,link):raise HTTPException(403,"Zápis do GitHubu není povolen.")
     if type(number) is not int or number<=0:raise HTTPException(400)
     return u,p,link
+
+def github_document_write_allowed(user,project,link):
+    if not (is_superadmin(user) and project.status!='archived' and link and
+            settings.github_content_write_enabled and settings.github_content_write_token):
+        return False
+    try:
+        validate_repository(link.repository_full_name,settings.github_allowed_owners)
+        return True
+    except GitHubSyncError:return False
+
+def github_doc_context(request,db,project_id,path):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_document_write_allowed(u,p,link):raise HTTPException(403,"Editace dokumentace GitHubu není povolena.")
+    if path not in {d["path"] for d in github_workspace(link)["docs"]}:raise HTTPException(404)
+    return u,p,link
+
+@app.get('/projects/{project_id}/github/document/edit',response_class=HTMLResponse)
+def github_document_edit(request:Request,project_id:int,path:str,db:Session=Depends(get_db)):
+    from .services import github_project_editor as editor
+    u,p,link=github_doc_context(request,db,project_id,path)
+    try:
+        with GitHubReader(token=settings.github_content_write_token) as reader:
+            doc=editor.load(reader,link.repository_full_name,settings.github_allowed_owners,path)
+    except GitHubSyncError as exc:
+        return RedirectResponse(f'/projects/{p.id}?view=docs&error='+quote(str(exc)[:300]),303)
+    return templates.TemplateResponse('github_document_edit.html',ctx(request,u,project=p,view='docs',
+        project_mode='github',doc=doc,editor_error=''))
+
+@app.post('/projects/{project_id}/github/document/edit')
+def github_document_save(request:Request,project_id:int,path:str=Form(...),body:str=Form(''),
+        sha:str=Form(...),head:str=Form(...),db:Session=Depends(get_db)):
+    from .services import github_project_editor as editor
+    u,p,link=github_doc_context(request,db,project_id,path)
+    try:
+        with GitHubReader(token=settings.github_content_write_token) as reader:
+            result=editor.propose(reader,link.repository_full_name,settings.github_allowed_owners,path,sha,head,body)
+    except GitHubSyncError as exc:
+        return templates.TemplateResponse('github_document_edit.html',ctx(request,u,project=p,view='docs',
+            project_mode='github',doc={'path':path,'body':body[:49152],'sha':sha,'head':head},editor_error=str(exc)[:400]),status_code=409)
+    notice='Dokument je beze změny.'
+    if result["changed"]:
+        notice='Návrh změny uložen na GitHub jako PR #'+str(result["number"])+'. Čeká na schválení.'
+        try:
+            link.last_synced_at=None
+            link.updated_at=datetime.utcnow()
+            db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='github_document_proposed',detail='GitHub PR #'+str(result["number"])))
+            db.commit()
+        except Exception:db.rollback()
+    return RedirectResponse(f'/projects/{p.id}?view=docs&notice='+quote(notice),303)
 
 @app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
 def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
