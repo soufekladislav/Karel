@@ -169,3 +169,18 @@ class FreshChatHostSession(Base):
     module: Mapped[str] = mapped_column(String(32))
     revision: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class FreshFeedback(Base):
+    __tablename__ = 'fresh_feedback'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    app_code: Mapped[str] = mapped_column(String(32), index=True)
+    source_id: Mapped[str] = mapped_column(String(80))
+    user_id: Mapped[str] = mapped_column(String(120), index=True)
+    display_name: Mapped[str] = mapped_column(String(190), default='')
+    category: Mapped[str] = mapped_column(String(24))
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default='new', index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    updated_at: Mapped[datetime|None] = mapped_column(DateTime, nullable=True)
+    __table_args__ = (UniqueConstraint('app_code', 'source_id', name='uq_feedback_source'),)
