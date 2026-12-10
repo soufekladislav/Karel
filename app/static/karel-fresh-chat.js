@@ -15,7 +15,7 @@
   try { width = Number(localStorage.getItem("karel.chat.width")) || 520; } catch {}
   function fit() {
     const mobile = window.matchMedia("(max-width: 767px)").matches;
-    drawer.style.width = mobile ? "100%" : Math.min(Math.max(360, width), 1000, innerWidth - 24) + "px";
+    drawer.style.width = mobile ? "100vw" : Math.min(Math.max(360, width), 1000, innerWidth - 24) + "px";
   }
   function save() { try { localStorage.setItem("karel.chat.width", String(width)); } catch {} }
   handle.addEventListener("pointerdown", e => {
