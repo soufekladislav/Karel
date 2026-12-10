@@ -10,7 +10,7 @@
   source.querySelectorAll("time[datetime]").forEach(el=>{const d=new Date(el.dateTime);if(!isNaN(d))el.textContent=new Intl.DateTimeFormat("cs-CZ",{dateStyle:"short",timeStyle:"short"}).format(d);});
   let moving=null,busy=false;
   function notify(s){message.textContent=s;}
-  function lock(value){busy=value;if(board)board.setAttribute("aria-busy",String(value));if(sync)sync.disabled=value;board?.querySelectorAll(".dev-move").forEach(s=>s.disabled=value);}
+  function lock(value,showBusy=true){busy=value;if(board&&showBusy)board.setAttribute("aria-busy",String(value));if(sync)sync.disabled=value;board?.querySelectorAll(".dev-move").forEach(s=>s.disabled=value);}
   function counts(){
     board.querySelectorAll(".dev-lane").forEach(lane=>{
       const cards=lane.querySelectorAll(".dev-issue");
@@ -62,8 +62,8 @@
   board?.addEventListener("change",e=>{if(!e.target.matches(".dev-move"))return;const lane=[...board.querySelectorAll(".dev-lane")].find(l=>l.dataset.lane===e.target.value);e.target.value="";move(e.target.closest(".dev-issue"),lane);});
   async function refresh(force=false){
     if(source.dataset.refresh!=="1"||busy||moving||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
-    lock(true);notify("Kontroluji synchronizaci GitHubu…");
-    try{const data=await post("refresh",{force});if(data.refreshed){location.reload();return;}notify(data.message||"GitHub snímek je aktuální v rámci pětiminutového intervalu.");}
+    lock(true,false);if(force||source.dataset.empty==="1")notify("Načítám GitHub data…");
+    try{const data=await post("refresh",{force});if(data.refreshed){location.reload();return;}notify(force?(data.message||"GitHub snímek byl nedávno obnoven."):"");}
     catch(error){notify("Synchronizace selhala: "+error.message);}
     finally{lock(false);}
   }
