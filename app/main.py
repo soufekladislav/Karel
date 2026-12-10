@@ -1437,13 +1437,20 @@ def update_profile(request:Request,name:str=Form(''),password:str=Form(''),db:Se
 def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=Depends(get_db)):
     u=require_user(request,db)
     if not is_superadmin(u): raise HTTPException(403)
-    if not fresh_chat_host.configured() or not fresh_chat_host.TOKEN.fullmatch(pair_code):
+    pair_code=pair_code.strip()
+    if not fresh_chat_host.TOKEN.fullmatch(pair_code):
         return RedirectResponse('/admin?chat_pair=invalid',303)
+    if not fresh_chat_host.configured(pairing=True):
+        return RedirectResponse('/admin?chat_pair=configuration',303)
     try:
         fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
         return RedirectResponse('/admin?chat_pair=ok',303)
+    except fresh_chat_host.ChatHostError as exc:
+        return RedirectResponse('/admin?chat_pair='+exc.code,303)
+    except httpx.RequestError:
+        return RedirectResponse('/admin?chat_pair=network',303)
     except Exception:
-        return RedirectResponse('/admin?chat_pair=failed',303)
+        return RedirectResponse('/admin?chat_pair=remote_rejected',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
@@ -1491,7 +1498,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
         'files': db.scalar(select(func.count(ProjectFile.id))) or 0,
         'library': db.scalar(select(func.count(LibraryItem.id))) or 0,
     }
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state())))
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
