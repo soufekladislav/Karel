@@ -45,6 +45,17 @@ BUILTIN_COMPONENTS = (
         "spec":"/static/library/fresh-chat-host/v1/README.md",
         "assets":(),
     },
+    {
+        "id":"fresh-typography","title":"Fresh Typography","version":"1.0.0",
+        "category":"Standard / UX a design",
+        "status":"referenční styl Fresh Chat · adaptér Karel",
+        "description":"Poppins, jednotná typografická stupnice, čitelné formuláře a metadata, mobilní vstupy a přístupnost.",
+        "tags":("UX","CSS","Poppins","typografie","písmo","design","Fresh Chat","accessibility"),
+        "source":"https://github.com/soufekladislav/AI---chat/blob/main/static/account.css",
+        "source_label":"Fresh Chat · account.css",
+        "spec":"/static/library/fresh-typography/v1/README.md",
+        "assets":({"label":"CSS","url":"/static/library/fresh-typography/v1/typography.css"},),
+    },
 )
 DISCOVERY_SOURCES = (
     {"title": "GitHub Topics · Python", "url": "https://github.com/topics/python", "description": "Repozitáře a knihovny podle tématu."},
