@@ -6,10 +6,11 @@ import json
 import shutil
 import platform
 import hashlib
+import hmac
 import html
 import re
 import httpx
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlencode
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from fastapi import FastAPI, Request, Form, UploadFile, File, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSONResponse
@@ -38,7 +39,7 @@ from .services.fresh_core_project import (
 from .services.fresh_core_reader import FreshCoreError
 from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
 from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services import fresh_key, fresh_chat_host, integration_health
+from .services import fresh_key, fresh_chat_host, integration_health, library_catalog
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
@@ -1594,10 +1595,36 @@ def app_manifest(request:Request,db:Session=Depends(get_db)):
     return JSONResponse(build_app_manifest(db, APP_VERSION))
 
 @app.get('/library', response_class=HTMLResponse)
-def library_page(request:Request,db:Session=Depends(get_db)):
+def library_page(request:Request,q:str='',page:int=1,db:Session=Depends(get_db)):
     u=require_user(request,db)
+    q=q.strip()[:160]
+    owned=db.scalars(select(LibraryItem).where(LibraryItem.owner_id==u.id).order_by(LibraryItem.id.desc())).all()
+    matches=library_catalog.search_items(owned,q)
+    components=library_catalog.search_components(q)
+    pages=max(1,(len(matches)+29)//30)
+    page=min(max(1,page),pages)
+    token=request.session.setdefault('library_search_csrf',secrets.token_urlsafe(32))
+    return templates.TemplateResponse('library.html',ctx(request,u,
+        items=matches[(page-1)*30:page*30],components=components,query=q,
+        result_count=len(matches)+len(components),own_count=len(matches),page=page,pages=pages,
+        previous_url='/library?'+urlencode({'q':q,'page':page-1}),
+        next_url='/library?'+urlencode({'q':q,'page':page+1}),
+        discovery_sources=library_catalog.DISCOVERY_SOURCES,
+        github_discovery_url=library_catalog.github_discovery_url(q),
+        search_csrf=token,error=request.query_params.get('error','')))
+
+@app.post('/library/search/suggest')
+def library_suggest(request:Request,body:dict,db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    expected=request.session.get('library_search_csrf','')
+    supplied=request.headers.get('X-CSRF-Token','')
+    if not expected or not hmac.compare_digest(expected.encode(),supplied.encode()):
+        raise HTTPException(403)
+    q=body.get('q')
+    if not isinstance(q,str) or len(q.strip())<2:
+        return JSONResponse({'results':[],'has_more':False})
     items=db.scalars(select(LibraryItem).where(LibraryItem.owner_id==u.id).order_by(LibraryItem.id.desc())).all()
-    return templates.TemplateResponse('library.html',ctx(request,u,items=items,error=request.query_params.get('error','')))
+    return JSONResponse(library_catalog.suggestions(items,q.strip()[:160]))
 
 @app.post('/library')
 async def library_add(request:Request,title:str=Form(...),category:str=Form('other'),description:str=Form(''),upload:UploadFile|None=File(default=None),db:Session=Depends(get_db)):
