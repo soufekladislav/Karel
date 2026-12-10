@@ -41,14 +41,15 @@
     </section>
     </div>
   {% elif view == 'docs' %}
+    <div class="fresh-card-grid"><section class="dev-panel"><h3>Projektové údaje · Karel</h3><p><b>{{ project.name }}</b></p><p>{{ project.description or 'Bez popisu' }}</p>{% if can_edit %}<details class="fresh-detail"><summary>Upravit název a popis</summary><form method="post" class="form-grid" action="/projects/{{ project.id }}/edit"><label>Název<input name="name" maxlength="255" value="{{ project.name }}" required></label><label>Popis<textarea name="description" rows="4" maxlength="2000">{{ project.description or '' }}</textarea></label><button class="btn primary">Uložit</button></form></details>{% endif %}<small>Lokální název a popis projektu; nepřejmenovává repozitář.</small></section>
     <section class="dev-panel"><h3>Obchodní cíl</h3><p class="preline">{{ project_spec.get('business_goal') or project_spec.get('purpose') or 'Zatím nezadáno.' }}</p>
     {% if can_edit %}<details class="fresh-detail"><summary>Upravit cíl</summary><form method="post" action="/projects/{{ project.id }}/spec" class="form-grid">
       {% for key in ['purpose','project_type','functional_goal','project_scope','project_deadline','project_plan'] %}<input type="hidden" name="{{ key }}" value="{{ project_spec.get(key,'') }}">{% endfor %}
       <textarea name="business_goal" rows="4">{{ project_spec.get('business_goal','') }}</textarea><button class="btn primary small">Uložit</button></form></details>{% endif %}
     </section>
-    <section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
-      {% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
-      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a><div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
+    </div><section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
+      {% if not github_can_edit_docs and can_edit %}<p class="muted">Pro editaci dokumentace je nutný výslovně povolený GitHub Contents + Pull requests konektor. Dokument lze otevřít přímo na GitHubu.</p>{% endif %}{% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
+      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a>{% if github_can_edit_docs %} <a class="btn secondary small" href="/projects/{{ project.id }}/github/document/edit?path={{ doc.path|urlencode }}">Upravit celý dokument</a>{% endif %}<div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
