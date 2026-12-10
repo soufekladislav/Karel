@@ -9,9 +9,10 @@
   <section class="karel-assistant-drawer" id="karel-fresh-chat-drawer" hidden
            role="dialog" aria-label="Karel – Fresh Chat">
     <header class="karel-assistant-drawer-head">
-      <div><strong>Karel</strong><small>Fresh Chat · pilot pro čtení</small></div>
+      <div><strong>Karel</strong><small>Fresh Chat</small></div>
       <button type="button" class="karel-assistant-close" id="karel-fresh-chat-close" aria-label="Zavřít chat">×</button>
     </header>
+    <button type="button" class="karel-chat-resize" aria-label="Změnit šířku chatu" title="Tažením změň šířku; dvojklik obnoví výchozí"></button>
     <div class="karel-assistant-selection">
       <label for="karel-fresh-chat-project">Projekt</label>
       <select id="karel-fresh-chat-project">
@@ -20,10 +21,10 @@
         <option value="{{ entry.id }}" {% if project is defined and project and entry.id == project.id %}selected{% endif %}>{{ entry.name }}</option>
         {% endfor %}
       </select>
-      <small>Zápisy a release zatím prováděj ve stávajícím rozhraní Karla.</small>
+      <small>Projektový kontext · změny zatím prováděj v rozhraní projektu.</small>
     </div>
     <div id="karel-fresh-chat-container" style="flex:1;min-height:0;min-width:0;overflow:hidden" aria-live="polite"></div>
   </section>
 </div>
 <script src="https://chat.freshcrackers.cz/static/fresh-chat-connector.js" defer></script>
-<script src="/static/karel-fresh-chat.js?v=1" defer></script>
+<script src="/static/karel-fresh-chat.js?v=2" defer></script>
