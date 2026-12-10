@@ -30,20 +30,48 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def configured() -> bool:
+def configuration_checks() -> dict:
     try:
         p = urlsplit(settings.app_url)
-        return bool(settings.fresh_chat_enabled
-            and settings.fresh_chat_app_code in ("karel", "karel-stage")
-            and TOKEN.fullmatch(settings.fresh_chat_secret)
-            and 20 <= len(settings.engine_api_key) <= 512
-            and not any(ch.isspace() for ch in settings.engine_api_key)
-            and p.scheme == "https" and p.hostname
-            and p.hostname.endswith(".freshcrackers.cz")
-            and not p.username and not p.password and p.port in (None, 443)
+        origin_ok = bool(p.scheme == "https" and p.hostname
+            and p.hostname.endswith(".freshcrackers.cz") and not p.username
+            and not p.password and p.port in (None, 443)
             and settings.app_url == "https://" + p.netloc)
     except (ValueError, TypeError):
-        return False
+        origin_ok = False
+    return {
+        "enabled": bool(settings.fresh_chat_enabled),
+        "app_code": settings.fresh_chat_app_code in ("karel", "karel-stage"),
+        "origin": origin_ok,
+        "host_secret": bool(TOKEN.fullmatch(settings.fresh_chat_secret)),
+        "engine_key": 20 <= len(settings.engine_api_key) <= 512
+                      and not any(ch.isspace() for ch in settings.engine_api_key),
+    }
+
+
+def configured(*, pairing=False) -> bool:
+    checks = configuration_checks()
+    if pairing:
+        checks.pop("enabled")
+    return all(checks.values())
+
+
+class ChatHostError(ValueError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+PAIR_ERRORS = {
+    "invalid": "Neplatný párovací kód (40–128 URL-safe znaků).",
+    "configuration": "Chybí nebo je neplatná serverová konfigurace. Zkontroluj jednotlivé položky níže.",
+    "expired": "Fresh Chat odmítl kód nebo origin. Vytvoř nový kód pro přesný APP_URL; platí 30 minut.",
+    "connector": "AI Engine neověřil samostatný provozní API klíč Karla. Nepoužívej klíč Fresh Chatu ani MCP.",
+    "credits": "AI Engine odmítl provozní konektor kvůli kreditům.",
+    "remote_unavailable": "Fresh Chat nebo AI Engine není dostupný pro ověření.",
+    "remote_rejected": "Fresh Chat párování odmítl. Zkontroluj verzi a registraci aplikace.",
+    "network": "Nepodařilo se spojit s Fresh Chatem.",
+}
 
 
 def enabled(user) -> bool:
@@ -102,25 +130,30 @@ def new_session(db, user, project, role, group, module, nonce) -> dict:
 
 
 def post_chat(path: str, payload: dict) -> dict:
-    if path not in ("/v1/embed/sessions", "/v1/embed/pair") or not configured():
-        raise ValueError("Fresh Chat host not configured")
+    if path not in ("/v1/embed/sessions", "/v1/embed/pair") or not configured(pairing=path=="/v1/embed/pair"):
+        raise ChatHostError("configuration")
     headers = {"Authorization": "Bearer " + settings.fresh_chat_secret,
                "Accept": "application/json"}
     if path == "/v1/embed/pair":
         headers["X-Fresh-Engine-Key"] = settings.engine_api_key
     with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0),
-                      follow_redirects=False) as client:
+                      follow_redirects=False, trust_env=False) as client:
         with client.stream("POST", CHAT_ORIGIN + path, json=payload, headers=headers) as res:
-            if res.status_code not in (200, 201):
-                raise ValueError("Fresh Chat rejected host")
             data = bytearray()
             for chunk in res.iter_bytes():
                 data.extend(chunk)
                 if len(data) > 16000:
-                    raise ValueError("Fresh Chat response too large")
-    result = json.loads(data)
-    if not isinstance(result, dict) or result.get("ok") is not True:
-        raise ValueError("Fresh Chat did not confirm operation")
+                    raise ChatHostError("remote_rejected")
+    try:
+        result = json.loads(data)
+    except (ValueError, UnicodeError):
+        raise ChatHostError("remote_rejected") from None
+    if res.status_code not in (200, 201) or not isinstance(result, dict) or result.get("ok") is not True:
+        message = result.get("error", "") if isinstance(result, dict) else ""
+        code = ("credits" if res.status_code == 402 else "remote_unavailable" if res.status_code >= 500 else
+                "expired" if message in ("Invalid or expired pairing", "Invalid pairing") else
+                "connector" if message in ("Chybí samostatný provozní API klíč aplikace.", "Provozní API klíč aplikace není ověřený nebo nemá kredity.") else "remote_rejected")
+        raise ChatHostError(code)
     return result
 
 
