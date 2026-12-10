@@ -1851,6 +1851,60 @@ def github_board_write_allowed(user, project, link):
         return False
 
 
+def github_issue_editor_context(request,db,project_id,number):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_board_write_allowed(u,p,link):raise HTTPException(403,"Zápis do GitHubu není povolen.")
+    if type(number) is not int or number<=0:raise HTTPException(400)
+    return u,p,link
+
+@app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
+def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
+    from .services import github_issue_editor as editor
+    u,p,link=github_issue_editor_context(request,db,project_id,number)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            issue=editor.load(reader,link.repository_full_name,number,settings.github_allowed_owners)
+    except GitHubSyncError as exc:
+        return RedirectResponse(f'/projects/{p.id}?view=tasks&error='+quote(str(exc)[:300]),303)
+    return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',
+        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),
+        source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=''))
+
+@app.post('/projects/{project_id}/github/issues/{number}/edit')
+def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=Form(...),
+        body:str=Form(''),state:str=Form(...),revision:str=Form(...),db:Session=Depends(get_db)):
+    from .services import github_issue_editor as editor
+    from .services.github_snapshot_codec import encode_snapshot
+    u,p,link=github_issue_editor_context(request,db,project_id,number)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state)
+    except GitHubSyncError as exc:
+        return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
+            issue={'title':title[:250],'body':body[:65536],'state':state},number=number,revision=revision,
+            source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
+    # GitHub is authoritative; cache update is best effort, not a second Issue.
+    notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
+    try:
+        db.refresh(link)
+        snapshot=decode_snapshot(link.snapshot_json)
+        if str(snapshot.get('repository','')).casefold()==link.repository_full_name.casefold():
+            for idx,row in enumerate(snapshot.get('issues',[])):
+                if row.get('number')==number:
+                    snapshot['issues'][idx]=editor._issue(result)
+                    break
+            link.snapshot_json=encode_snapshot(snapshot)
+        link.last_synced_at=None
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='github_issue_updated',detail='GitHub Issue #'+str(number)+' verified'))
+        db.commit()
+    except Exception:
+        db.rollback()
+        notice+=' Místní snímek nelze aktualizovat; obnov data.'
+    return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
+
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
     u=require_user(request,db)
