@@ -1,5 +1,5 @@
 <div class="content-view fresh-clean karel-dev-workspace">
-  <header class="view-head"><div><h2>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Testování a release','releases':'Testování a release'}.get(view) }}</h2><p>{{ project.name }}</p></div>
+  <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Testování a release','releases':'Testování a release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
   {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{% endif %}</header>
   {% if not gh_workspace.available %}<div class="fresh-summary"><strong>GitHub data zatím nejsou načtena.</strong><a href="/projects/{{ project.id }}/github" class="btn secondary small">Připojit / načíst</a></div>
   {% else %}<div class="dev-source"><span>GitHub · {{ gh_workspace.fetched_at or 'čas snímku neuveden' }}{% if gh_workspace.error %} · poslední synchronizace selhala{% endif %}{% if gh_workspace.partial %} · neúplný seznam{% endif %}</span><a href="/projects/{{ project.id }}/github">Obnovit data →</a></div>{% endif %}
@@ -18,7 +18,7 @@
       <a href="/projects/{{ project.id }}?view=testing">Otevřít release →</a>
     </section>
     <section class="dev-panel"><h3>Oznámení</h3>{% if gh_workspace.error %}<p>GitHub synchronizace selhala.</p>{% endif %}
-      {% for run in gh_workspace.failures %}<p>{{ run.name }} · neúspěšný CI běh · {{ run.created_at or '' }}</p>{% else %}<p>V načteném seznamu nejsou zaznamenané neúspěšné CI běhy.</p>{% endfor %}
+      {% for run in gh_workspace.failures %}<p>{{ run.name }} · neúspěšný CI běh · {{ run.created_at or '' }}</p>{% else %}<p>{{ "V neúplném snímku nejsou zaznamenané neúspěšné CI běhy; úplný stav CI není potvrzen." if gh_workspace.partial else "V načteném seznamu nejsou zaznamenané neúspěšné CI běhy." }}</p>{% endfor %}
       {% if has_legacy_pending %}<p>Dřívější návrhy čekají na rozhodnutí. <a href="/projects/{{ project.id }}?view=chat">Otevřít archiv návrhů</a></p>{% endif %}
     </section>
   {% elif view == 'docs' %}
@@ -28,8 +28,8 @@
       <textarea name="business_goal" rows="4">{{ project_spec.get('business_goal','') }}</textarea><button class="btn primary small">Uložit</button></form></details>{% endif %}
     </section>
     <section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
-      {% if gh_workspace.sha %}<small>Zdrojový commit {{ gh_workspace.sha[:12] }}</small>{% endif %}
-      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a><p class="preline">{{ doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.' }}</p></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
+      {% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
+      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a><div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
