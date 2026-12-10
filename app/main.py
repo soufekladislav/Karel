@@ -78,6 +78,8 @@ async def browser_mutation_security(request: Request, call_next):
             return HTMLResponse('Požadavek byl odmítnut z bezpečnostních důvodů (původ formuláře).',
                                 status_code=403)
     response = await call_next(request)
+    if not request.url.path.startswith('/static/'):
+        response.headers.setdefault('X-Karel-Version', APP_VERSION)
     # Never permit browser caching of private pages and responses.
     if request.url.path not in ('/static/app.css',) and not request.url.path.startswith('/static/'):
         response.headers.setdefault('Cache-Control', 'no-store')
@@ -124,7 +126,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.46-operational-workspace'
+APP_VERSION = '2.0.47'
 
 
 PROJECT_SPEC_KINDS = {
@@ -229,7 +231,8 @@ def healthz():
     # This endpoint is public: never expose DB/host exceptions or admin state.
     state = bootstrap_state()
     ok = bool(state.get('ok'))
-    return JSONResponse({'ok': ok, 'status': 'ready' if ok else 'unavailable'},
+    return JSONResponse({'ok': ok, 'status': 'ready' if ok else 'unavailable',
+                         'service':'karel','version':APP_VERSION},
                         status_code=200 if ok else 503)
 
 def ctx(request, user=None, **extra):
@@ -269,7 +272,7 @@ def ctx(request, user=None, **extra):
             'fresh_chat_pilot': fresh_chat_host.enabled(user),
             'fresh_chat_activation_error': fresh_chat_host.activation_error(user),
             'fresh_chat_admin': bool(user and is_superadmin(user)),
-            'fresh_chat_app_code': settings.fresh_chat_app_code, **extra}
+            'fresh_chat_app_code': settings.fresh_chat_app_code, 'app_version':APP_VERSION, **extra}
 
 
 def require_user(request: Request, db: Session):
