@@ -2,6 +2,7 @@
 import hmac
 import os
 import re
+import uuid
 from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -21,7 +22,7 @@ def authorized(app_code, headers):
     # Reject accidental credential reuse across hosts.
     if any(other != app_code and hmac.compare_digest(key, os.getenv('KAREL_FEEDBACK_KEY_' + other.upper().replace('-', '_'), '').strip()) for other in APPS):
         return False
-    return hmac.compare_digest(headers.get('Authorization',''), 'Bearer '+key)
+    return hmac.compare_digest(headers.get('Authorization','').encode('utf-8'), ('Bearer '+key).encode('utf-8'))
 
 def serialize(row):
     return dict(id=row.id, app_code=row.app_code, source_id=row.source_id, user_id=row.user_id,
@@ -36,6 +37,11 @@ def put(db, app_code, data):
     if not isinstance(source_id,str) or not re.fullmatch(r'(?:[a-fA-F0-9-]{36}|legacy:[0-9]{1,20})',source_id) or not isinstance(user_id,str) or not 1<=len(user_id)<=120 or category not in CATEGORIES or not isinstance(message,str) or not 5<=len(message.strip())<=3000 or not isinstance(name,str) or len(name)>190:
         raise HTTPException(400,'invalid_feedback')
     legacy = source_id.startswith('legacy:')
+    if not legacy:
+        try:
+            if str(uuid.UUID(source_id)) != source_id: raise ValueError()
+        except ValueError:
+            raise HTTPException(400,'invalid_source_id')
     created = datetime.now(timezone.utc).replace(tzinfo=None)
     status='new'
     if legacy:
@@ -50,7 +56,7 @@ def put(db, app_code, data):
         status=data['status']
     elif 'created_at' in data or 'status' in data:
         raise HTTPException(400,'server_owned_fields')
-    message=message.strip()
+    if not legacy: message=message.strip()
     def existing():
         return db.scalar(select(FreshFeedback).where(FreshFeedback.app_code==app_code,FreshFeedback.source_id==source_id))
     def match(row):
