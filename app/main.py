@@ -23,19 +23,8 @@ from .config import settings
 from .database import Base, engine, get_db, SessionLocal
 from .models import User, Project, ProjectMember, ProjectInvitation, Chat, Message, Task, ProjectFile, ProjectMemory, ProjectEvent, LibraryItem, ProjectStage, GitHubRepoLink
 from .auth import hash_password, verify_password, current_user
-from .services.context_builder import build_context
-from .services.assistant_work_context import screen_evidence, clean_screen
-from .services.assistant_panel_state import assistant_state
-from .services.action_claim_guard import qualify_unverified_reply
-from .services.orchestrator import orchestrate
-from .services.project_spec_draft import (
-    is_spec_request, existing_spec, sources as spec_sources, prompt as spec_prompt,
-    parse as parse_spec_draft, preview as spec_preview, SpecDraftError,
-)
-from .services.write_planner import plan_write_request, is_complex_project_brief
 from .services.engine import health as engine_health
-from .services.continuation import likely_truncated, continuation_request
-from .services.source_resolver import resolve_message_sources, fetch_public_manifest
+from .services.source_resolver import fetch_public_manifest
 from .services.app_manifest import build_app_manifest
 from .services.security_selfcheck import collect_security_checks
 from .services.request_security import allow_browser_mutation, secure_production_configuration
@@ -47,11 +36,8 @@ from .services.fresh_core_project import (
     connect_manifest, refresh_connected, connect_write_key,
 )
 from .services.fresh_core_reader import FreshCoreError
-from .services.brain import load_brain, save_brain
-from .services.state_parser import apply_state
-from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, dismiss_pending_for_chat, choose_pending_field, create_pending_action
-from .services.files import save_upload, absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services.attachment_reader import attachments_context
+from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
+from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
 from .services import fresh_key, fresh_chat_host
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
@@ -59,11 +45,9 @@ from .services.github_snapshot_store import upsert_snapshot
 from .services.github_workspace import workspace as github_workspace
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
-from .services.workflow import get_stages, alerts as workflow_alerts, context as workflow_context, STATUSES as STAGE_STATUSES
+from .services.workflow import get_stages, alerts as workflow_alerts, STATUSES as STAGE_STATUSES
 from .services.project_timeline import load_project_timeline
-from .services.github_schedule import is_schedule_request, read_live_karel_schedule, preview_schedule, ScheduleReadError
-from .services.project_schedule_replan import (is_replan_request, is_schedule_overview_request, preview_current_schedule, prepare_replan, preview_replan, ReplanError, _chat_target)
-from .services.schedule_feasibility import selected_scope, is_scope_choice, assess_replan, risk_dialogue
+from .services.project_schedule_replan import ReplanError, _chat_target
 from .services.github_schedule_publisher import (sync_after_approved_action, latest_sync_status, latest_approved_row, publish_approved_schedule, record_schedule_sync, ScheduleSyncError)
 from .bootstrap import initialize_app, bootstrap_state
 
@@ -137,7 +121,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.38-action-chat'
+APP_VERSION = '2.0.0-alpha.39-central-workspace'
 
 
 PROJECT_SPEC_KINDS = {
@@ -467,11 +451,15 @@ def dashboard(request: Request, db: Session=Depends(get_db)):
     for p in projects:
         spec=project_spec(db,p.id)
         mode=project_mode(spec.get('project_type'), github_linked=bool(github_links.get(p.id)))
-        alerts=workflow_alerts(get_stages(db,p.id))
+        alerts=workflow_alerts(get_stages(db,p.id)) if mode!='github' else []
         for warning in alerts:
             deadline_alerts.append({'project':p,'message':warning['text'],'days':warning['days']})
         counts={status: db.scalar(select(func.count(Task.id)).where(Task.project_id==p.id, Task.status==status)) or 0 for status in STATUS_LABELS}
         link=github_links.get(p.id)
+        board=github_workspace(link) if mode=='github' else None
+        if board:
+            counts={key:0 for key in STATUS_LABELS}
+            counts.update(todo=sum(len(lane['items']) for lane in board['lanes'] if lane['key'] in ('backlog','ready')), working=sum(len(lane['items']) for lane in board['lanes'] if lane['key']=='working'), testing=board['testing_count'])
         gh=github_connection_state(
             link, github_enabled or not is_superadmin(u) or bool(link and link.last_synced_at))
         fc_state=fresh_core_state(db,p.id) if mode=='wordpress' else {'kind':'unlinked'}
@@ -483,7 +471,7 @@ def dashboard(request: Request, db: Session=Depends(get_db)):
             'project':p,'spec':spec,'counts':counts,'can_edit':can_edit_project(db,u,p),
             'open':sum(counts.get(key,0) for key in ('todo','working','waiting_user','testing','failed')),
             'goal_preview':overview,'has_goal':bool(spec.get('business_goal') or spec.get('purpose') or p.description),
-            'project_mode':mode,'fresh_core_status':fc_state,'github_status':gh,'github_link':link,
+            'github_data_available': bool(board and board['available']), 'project_mode':mode,'fresh_core_status':fc_state,'github_status':gh,'github_link':link,
             'next_step':next_step,
         })
     # Give projects awaiting a decision or a fix priority over recent but idle ones.
@@ -531,11 +519,9 @@ def create_project(request: Request, name: str=Form(...), description: str=Form(
         db.add(ProjectMemory(project_id=p.id,kind='wordpress_site_url',
                              title='Adresa webu (zadána uživatelem, neověřená)',
                              content=site, verified=False))
-    c=Chat(project_id=p.id,title='Hlavní chat')
-    db.add(c); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',
+    db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',
                                     detail='Projekt vytvořen ('+project_mode_choice+').'))
     db.commit()
-    guide={'wordpress':'wp-start','github':'github-start','general':'project-start'}[project_mode_choice]
     return RedirectResponse(f'/projects/{p.id}?view=development',303)
 
 @app.get('/projects/{project_id}', response_class=HTMLResponse)
@@ -553,10 +539,9 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
     selectable_projects=db.scalars(selectable_query.order_by(Project.name)).all()
     chats=db.scalars(select(Chat).where(Chat.project_id==p.id, Chat.is_archived==False).order_by(Chat.updated_at.desc(), Chat.id.desc())).all()
     archived_chats=db.scalars(select(Chat).where(Chat.project_id==p.id, Chat.is_archived==True).order_by(Chat.updated_at.desc(), Chat.id.desc())).all()
-    if not chats:
-        c=Chat(project_id=p.id,title='Hlavní chat'); db.add(c); db.commit(); db.refresh(c); chats=[c]
-    active = next((c for c in chats if c.id==chat_id), chats[0])
-    messages=db.scalars(select(Message).where(Message.chat_id==active.id).order_by(Message.id.desc()).limit(250)).all()[::-1]
+    history=chats+archived_chats
+    active=next((c for c in history if c.id==chat_id), history[0] if history else None)
+    messages=db.scalars(select(Message).where(Message.chat_id==active.id).order_by(Message.id.desc()).limit(250)).all()[::-1] if active and view=='chat' else []
     tasks=db.scalars(select(Task).where(Task.project_id==p.id).order_by(Task.status!='working',Task.priority.desc(),Task.id.desc()).limit(250)).all()
     files=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id).order_by(ProjectFile.id.desc()).limit(250)).all()
     outputs=[f for f in files if f.kind=='output']
@@ -565,7 +550,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
     for f in files: file_map.setdefault(f.message_id,[]).append(f)
     memories=db.scalars(select(ProjectMemory).where(ProjectMemory.project_id==p.id).order_by(ProjectMemory.id.desc()).limit(100)).all()
     # Only the newest approval group for the active chat is actionable.
-    proposals=pending_group(db,p.id,chat_id=active.id)
+    proposals=pending_group(db,p.id,chat_id=active.id) if active else []
     pending_action_data={m.id:parse_pending(m) for m in proposals}
     latest_pending=proposals
     latest_pending_ids=[m.id for m in latest_pending]
@@ -689,7 +674,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
         {'name':'Knihovna účtu','status':'active','label':'Aktivní'},
         {'name':'Cross-project reuse','status':'planned','label':'V přípravě'},
     ]
-    return templates.TemplateResponse('project.html', ctx(request,u,project=p,selectable_projects=selectable_projects,chats=chats,archived_chats=archived_chats,active_chat=active,messages=messages,can_continue=bool(messages and messages[-1].role=='assistant' and not proposals and not (messages[-1].content or '').startswith('[[ENGINE_UNAVAILABLE]]')),reply_may_be_truncated=bool(messages and messages[-1].role=='assistant' and likely_truncated(messages[-1].content)),tasks=tasks,task_counts=task_counts,files=files,current_files=current_files,outputs=outputs,file_map=file_map,memories=memories,manifests=manifests,events=events,library_count=library_count,capabilities=capabilities,view=view,
+    return templates.TemplateResponse('project.html', ctx(request,u,project=p,selectable_projects=selectable_projects,chats=chats,archived_chats=archived_chats,active_chat=active,messages=messages,tasks=tasks,task_counts=task_counts,files=files,current_files=current_files,outputs=outputs,file_map=file_map,memories=memories,manifests=manifests,events=events,library_count=library_count,capabilities=capabilities,view=view,
         project_role=role,project_role_label=ROLE_LABELS.get(role,role),can_edit=can_edit_project(db,u,p),can_manage=can_manage_project(db,u,p),
         github_status=github_status,github_link=github_link,project_focus=project_focus,
         project_goal_preview=project_goal_preview,project_scope_preview=project_scope_preview,project_has_activity=project_has_activity,
@@ -961,13 +946,6 @@ def rename_chat(request:Request, project_id:int, chat_id:int, title:str=Form(...
     db.commit()
     return RedirectResponse(f'/projects/{p.id}?view=chat&chat_id={c.id}',303)
 
-@app.post('/projects/{project_id}/chats')
-def create_chat(request: Request, project_id:int, title:str=Form(...), db:Session=Depends(get_db)):
-    u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    c=Chat(project_id=p.id,title=title.strip() or 'Nový chat',updated_at=datetime.utcnow()); db.add(c); db.commit(); db.refresh(c)
-    return RedirectResponse(f'/projects/{p.id}?chat_id={c.id}',303)
-
-
 @app.post('/projects/{project_id}/chats/{chat_id}/archive')
 def archive_chat(request:Request, project_id:int, chat_id:int, archived:int=Form(1), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
@@ -1175,11 +1153,11 @@ def dismiss_action(request:Request, project_id:int, action_id:int, db:Session=De
     return RedirectResponse(f'/projects/{p.id}?view=chat&notice='+quote('Návrh jsem zamítl.'),303)
 
 @app.post('/projects/{project_id}/tasks')
-def add_task(request:Request, project_id:int, chat_id:int=Form(...), title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
+def add_task(request:Request, project_id:int, chat_id:int|None=Form(None), title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    require_chat_in_project(db,p.id,chat_id)
+    if chat_id is not None: require_chat_in_project(db,p.id,chat_id)
     db.add(Task(project_id=p.id,chat_id=chat_id,title=title.strip(),description=description.strip() or None,status='todo')); db.commit()
-    return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}',303)
+    return RedirectResponse(f'/projects/{p.id}?view=tasks',303)
 
 @app.post('/tasks/{task_id}/edit')
 def task_edit(request:Request, task_id:int, title:str=Form(...), description:str=Form(''), db:Session=Depends(get_db)):
@@ -1265,20 +1243,17 @@ def download_file(request:Request,file_id:int,db:Session=Depends(get_db)):
     return FileResponse(path, filename=f.name, media_type=f.mime_type or 'application/octet-stream')
 
 @app.post('/projects/{project_id}/bundle')
-def bundle_files(request:Request,project_id:int,chat_id:int=Form(...),db:Session=Depends(get_db)):
+def bundle_files(request:Request,project_id:int,chat_id:int|None=Form(None),db:Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id,write=True)
-    require_chat_in_project(db,p.id,chat_id)
+    if chat_id is not None: require_chat_in_project(db,p.id,chat_id)
     # Never include previously generated ZIP outputs in another exported bundle.
     src=db.scalars(select(ProjectFile).where(ProjectFile.project_id==p.id,
         ProjectFile.status=='current', ProjectFile.kind!='output').order_by(ProjectFile.id)).all()
-    if not src: return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}',303)
+    if not src: return RedirectResponse(f'/projects/{p.id}?view=outputs',303)
     target,size=create_bundle(p.id,src,f'{p.name.lower().replace(" ","-")}-files.zip')
     stored=f'{p.id}/{target.name}'
     pf=ProjectFile(project_id=p.id,chat_id=chat_id,name=f'{p.name}-files.zip',stored_name=stored,mime_type='application/zip',size_bytes=size,kind='output')
-    db.add(pf); db.flush()
-    msg=Message(chat_id=chat_id,role='assistant',content='Připravil jsem ZIP z aktuálních souborů projektu. Najdeš ho tady v chatu i v knihovně souborů.')
-    db.add(msg); db.flush(); pf.message_id=msg.id
-    db.commit(); return RedirectResponse(f'/projects/{p.id}?chat_id={chat_id}#bottom',303)
+    db.add(pf); db.commit(); return RedirectResponse(f'/projects/{p.id}?view=outputs',303)
 
 @app.post('/projects/{project_id}/linking/publish')
 def linking_publish(request:Request, project_id:int, db:Session=Depends(get_db)):
@@ -1329,7 +1304,7 @@ def linking_request_create(request:Request, request_id:str, name:str=Form(''), d
             raise RuntimeError('Návrh na vytvoření projektu už není aktivní.')
         project_name=(name or req.get('target_project_name') or req.get('link_name') or 'Projekt').strip()
         p=Project(owner_id=u.id,name=project_name,description=description.strip() or None,updated_at=datetime.utcnow())
-        db.add(p); db.flush(); db.add(Chat(project_id=p.id,title='Hlavní chat')); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',detail='Projekt vytvořen z návrhu Fresh Key.')); db.commit(); db.refresh(p)
+        db.add(p); db.flush(); db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_created',detail='Projekt vytvořen z návrhu Fresh Key.')); db.commit(); db.refresh(p)
         fresh_key.register_project(u,p,role='owner'); fresh_key.accept_link_request(u,request_id,p,role='owner')
         return redirect_project(p.id,notice='Nový projekt byl vytvořen v Karlovi a propojen po potvrzení.')
     except Exception as exc:
@@ -1439,8 +1414,22 @@ def account_settings(request: Request, db: Session=Depends(get_db)):
 @app.post('/account/profile')
 def update_profile(request:Request,name:str=Form(''),password:str=Form(''),db:Session=Depends(get_db)):
     u=require_user(request,db); u.name=name.strip() or None
-    if password.strip(): u.password_hash=hash_password(password.strip())
+    if password.strip():
+        u.password_hash=hash_password(password.strip())
+        fresh_chat_host.revoke_all(db,u.id)
     u.updated_at=datetime.utcnow(); db.commit(); return RedirectResponse('/account',303)
+
+@app.post('/admin/fresh-chat/pair')
+def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    if not is_superadmin(u): raise HTTPException(403)
+    if not fresh_chat_host.configured() or not fresh_chat_host.TOKEN.fullmatch(pair_code):
+        return RedirectResponse('/admin?chat_pair=invalid',303)
+    try:
+        fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
+        return RedirectResponse('/admin?chat_pair=ok',303)
+    except Exception:
+        return RedirectResponse('/admin?chat_pair=failed',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
@@ -1488,30 +1477,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
         'files': db.scalar(select(func.count(ProjectFile.id))) or 0,
         'library': db.scalar(select(func.count(LibraryItem.id))) or 0,
     }
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',brain=load_brain(),security_checks=collect_security_checks(settings, bootstrap_state())))
-
-@app.post('/admin/brain')
-async def admin_brain_save(request:Request, db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    if not is_superadmin(u): raise HTTPException(403)
-    form=await request.form()
-    cfg=load_brain()
-    cfg.setdefault('communication', {})['tone']=str(form.get('tone','')).strip() or cfg['communication'].get('tone','stručný a praktický')
-    rules=[x.strip() for x in str(form.get('rules','')).splitlines() if x.strip()]
-    cfg['communication']['rules']=rules[:20]
-    cfg.setdefault('project_guidance', {})['proactive']=bool(form.get('proactive'))
-    cfg['project_guidance']['ask_before_large_work']=bool(form.get('ask_before_large_work'))
-    cfg['project_guidance']['offer_save']=bool(form.get('offer_save'))
-    cfg.setdefault('tools', {})['urls']=str(form.get('urls','auto_resolve'))
-    cfg['tools']['files']=str(form.get('files','auto_context'))
-    cfg['tools']['images']=str(form.get('images','vision_when_supported'))
-    for key,item in cfg.get('project_types',{}).items():
-        label=str(form.get(f'label_{key}', item.get('label',''))).strip() or item.get('label',key)
-        workflow=[x.strip() for x in str(form.get(f'workflow_{key}','')).splitlines() if x.strip()]
-        item['label']=label
-        item['workflow']=workflow[:20]
-    save_brain(cfg)
-    return RedirectResponse('/admin?notice='+quote('Mozek Karla jsem uložil.'),303)
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state())))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
