@@ -68,6 +68,17 @@ BUILTIN_COMPONENTS = (
         "spec":"/static/library/fresh-form/v1/README.md",
         "assets":({"label":"JavaScript","url":"/static/library/fresh-form/v1/form.js"},{"label":"CSS","url":"/static/library/fresh-form/v1/form.css"}),
     },
+    {
+        "id":"fresh-feedback","title":"Fresh Feedback – zpětná vazba","version":"1.0.0",
+        "category":"Standard / UX a integrace",
+        "status":"referenční implementace · produkční přejímka čeká",
+        "description":"Jednotný formulář a centrální evidence Karla; zdrojová aplikace, autor, poznámka, datum, stav a bezpečné API.",
+        "tags":("feedback","zpětná vazba","chyba","nápad","Karel","Fresh Chat"),
+        "source":"https://github.com/soufekladislav/AI---chat/blob/main/frontend/src/main.tsx",
+        "source_label":"Fresh Chat · původní dialog",
+        "spec":"/static/library/fresh-feedback/v1/README.md",
+        "assets":({"label":"JavaScript","url":"/static/library/fresh-feedback/v1/feedback.js"},{"label":"CSS","url":"/static/library/fresh-feedback/v1/feedback.css"}),
+    },
 )
 DISCOVERY_SOURCES = (
     {"title": "GitHub Topics · Python", "url": "https://github.com/topics/python", "description": "Repozitáře a knihovny podle tématu."},
