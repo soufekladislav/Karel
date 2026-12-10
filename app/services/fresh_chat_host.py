@@ -36,6 +36,8 @@ def configured() -> bool:
         return bool(settings.fresh_chat_enabled
             and settings.fresh_chat_app_code in ("karel", "karel-stage")
             and TOKEN.fullmatch(settings.fresh_chat_secret)
+            and 20 <= len(settings.engine_api_key) <= 512
+            and not any(ch.isspace() for ch in settings.engine_api_key)
             and p.scheme == "https" and p.hostname
             and p.hostname.endswith(".freshcrackers.cz")
             and not p.username and not p.password and p.port in (None, 443)
@@ -46,7 +48,7 @@ def configured() -> bool:
 
 def enabled(user) -> bool:
     ids = {x.strip() for x in settings.fresh_chat_user_ids.split(",")}
-    return bool(user and configured() and str(user.id) in ids)
+    return bool(user and configured() and (not any(ids) or str(user.id) in ids))
 
 
 def service_authorized(headers) -> bool:
@@ -100,6 +102,8 @@ def post_chat(path: str, payload: dict) -> dict:
         raise ValueError("Fresh Chat host not configured")
     headers = {"Authorization": "Bearer " + settings.fresh_chat_secret,
                "Accept": "application/json"}
+    if path == "/v1/embed/pair":
+        headers["X-Fresh-Engine-Key"] = settings.engine_api_key
     with httpx.Client(timeout=httpx.Timeout(12.0, connect=4.0),
                       follow_redirects=False) as client:
         with client.stream("POST", CHAT_ORIGIN + path, json=payload, headers=headers) as res:
@@ -141,6 +145,8 @@ def authorize_context(db, body: dict, get_role) -> dict:
     tasks = db.scalars(select(Task).where(*predicate)
         .order_by(Task.priority.desc(), Task.id).limit(25)).all()
     link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
+    from .github_snapshot_codec import decode_snapshot
+    gh = decode_snapshot(link.snapshot_json) if link else {}
     snapshot = {
         "source": "Karel local database; GitHub metadata is cached, not a live audit",
         "project": {"id": project.id, "name": project.name[:120], "role": role},
@@ -151,12 +157,17 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "github": {"repository": link.repository_full_name,
                    "last_synced_at": link.last_synced_at.isoformat() if link.last_synced_at else None,
                    "has_error": bool(link.last_error)} if link else None,
-        "work_api": "read-only pilot; no writes or deployment"
+        "github_issues": [{"number": i.get("number"), "title": str(i.get("title") or "")[:160],
+                           "state": i.get("state"), "milestone": i.get("milestone")} for i in gh.get("issues", [])[:40]],
+        "work_api": "read-only; no writes or deployment"
     }
     while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["open_tasks"]:
         snapshot["open_tasks"].pop()
         snapshot["tasks_truncated"] = True
+    while len(json.dumps(snapshot, ensure_ascii=False).encode()) > 15000 and snapshot["github_issues"]:
+        snapshot["github_issues"].pop()
     return dict(allowed=True, authorization_revision=row.revision,
+        billing_key_hash=digest(settings.engine_api_key),
         organization_label="", project_label=project.name[:120],
         module_label=SCREENS[row.module], scope_snapshot=snapshot,
         snapshot_scope_wide=True)
