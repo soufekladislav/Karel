@@ -122,7 +122,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.41-integration-health'
+APP_VERSION = '2.0.0-alpha.42-library-navigation'
 
 
 PROJECT_SPEC_KINDS = {
@@ -233,6 +233,11 @@ def healthz():
 def ctx(request, user=None, **extra):
     # One project switcher is available in the same sidebar on every authenticated page.
     sidebar_projects = []
+    nav_project = extra.get('project')
+    nav_mode = extra.get('project_mode','general')
+    # Session only remembers a UI selection; project ACL is re-evaluated from
+    # the current user's accessible list, never trusted from the session.
+    session = getattr(request,'scope',{}).get('session')
     if user is not None:
         with SessionLocal() as sidebar_db:
             sidebar_query = select(Project)
@@ -242,10 +247,26 @@ def ctx(request, user=None, **extra):
                     Project.id.in_(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id))
                 ))
             sidebar_projects = sidebar_db.scalars(sidebar_query.order_by(Project.name)).all()
+            if session is not None:
+                if nav_project is not None:
+                    session['navigation_project_id'] = nav_project.id
+                elif request.url.path == '/':
+                    session.pop('navigation_project_id',None)
+                else:
+                    selected = session.get('navigation_project_id')
+                    nav_project = next((p for p in sidebar_projects if p.id==selected and p.status!='archived'),None)
+                    if nav_project:
+                        spec=project_spec(sidebar_db,nav_project.id)
+                        linked=sidebar_db.scalar(select(GitHubRepoLink.id).where(GitHubRepoLink.project_id==nav_project.id))
+                        nav_mode=project_mode(spec.get('project_type'),github_linked=bool(linked))
+                    else:
+                        session.pop('navigation_project_id',None)
     return {'request': request, 'user': user, 'app_name': settings.app_name,
             'status_labels': STATUS_LABELS, 'sidebar_projects': sidebar_projects,
+            'navigation_project':nav_project,'navigation_project_mode':nav_mode,
             'fresh_chat_pilot': fresh_chat_host.enabled(user),
             'fresh_chat_app_code': settings.fresh_chat_app_code, **extra}
+
 
 def require_user(request: Request, db: Session):
     u = current_user(request, db)
