@@ -14,7 +14,10 @@ def workspace(link):
     base = "https://github.com/" + repo if repo and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repo) else ""
     statuses = defaultdict(set)
     memberships = defaultdict(set)
-    for board in snap.get("projects_v2", []):
+    selected=snap.get("selected_board_id") or ""
+    all_boards=snap.get("projects_v2",[])
+    active_boards=[b for b in all_boards if b.get("id")==selected] if selected else all_boards
+    for board in active_boards:
         for item in board.get("items", []):
             if str(item.get("repository") or "").casefold()!=repo.casefold():
                 continue
@@ -35,7 +38,7 @@ def workspace(link):
         lane = STATUS.get(raw,"done" if row["state"]=="closed" else "backlog")
         issue = dict(row, url=base+"/issues/"+str(number), lane=lane,
                      board_status=raw if len(choices)==1 else ("Rozpor stavů" if choices else ""),
-                     movable=len(memberships[number])==1,
+                     movable=len(memberships[number])==1 and not (snap.get("partial") or {}).get("projects"),
                      milestone_key=str(row.get("milestone_number") or row.get("milestone") or ""))
         lanes[lane].append(issue)
         issues.append(issue)
@@ -70,7 +73,7 @@ def workspace(link):
         issues=issues,open_count=sum(i["state"]=="open" for i in issues),
         testing_count=len(lanes["testing"]),working_count=len(lanes["working"]),
         projects_errors=snap.get("projects_v2_errors",[]),
-        board_available=bool(snap.get("projects_v2")) and snap.get("projects_v2_status")=="ok" and not (snap.get("partial") or {}).get("projects"),
+        board_available=bool(active_boards) and snap.get("projects_v2_status")=="ok" and not (snap.get("partial") or {}).get("projects"),
         linked=bool(link),
         open_pr_rows=open_pr_rows[:8],
         recent_closed=sorted([i for i in issues if i["state"]=="closed"],key=lambda i:i.get("closed_at") or "",reverse=True)[:5],
@@ -84,4 +87,4 @@ def workspace(link):
         unassigned=[i for i in issues if not i["milestone_key"] and i["state"]=="open"],
         failures=[w for w in snap.get("workflow_runs",[]) if w.get("conclusion")=="failure"][:5],
         open_prs=sum(p.get("state")=="open" for p in snap.get("pull_requests",[])),
-        boards=snap.get("projects_v2",[]),projects_status=snap.get("projects_v2_status","unavailable"))
+        boards=all_boards,selected_board_id=selected,selected_board_missing=bool(selected and not active_boards),projects_status=snap.get("projects_v2_status","unavailable"))
