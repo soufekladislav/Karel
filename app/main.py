@@ -1851,24 +1851,33 @@ def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=
     try:
         with GitHubReader(token=settings.github_projects_write_token) as reader:
             issue=editor.load(reader,link.repository_full_name,number,settings.github_allowed_owners)
+            try: options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
+            except GitHubSyncError: options=None
     except GitHubSyncError as exc:
         return RedirectResponse(f'/projects/{p.id}?view=tasks&error='+quote(str(exc)[:300]),303)
     return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',
-        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),
+        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),options=options,
         source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=''))
 
 @app.post('/projects/{project_id}/github/issues/{number}/edit')
 def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=Form(...),
-        body:str=Form(''),state:str=Form(...),revision:str=Form(...),db:Session=Depends(get_db)):
+        body:str=Form(''),state:str=Form(...),revision:str=Form(...),
+        edit_metadata:str=Form(''),labels:list[str]=Form([]),assignees:list[str]=Form([]),milestone:str=Form(''),db:Session=Depends(get_db)):
     from .services import github_issue_editor as editor
     from .services.github_snapshot_codec import encode_snapshot
     u,p,link=github_issue_editor_context(request,db,project_id,number)
+    meta=None
+    options=None
     try:
+        if edit_metadata=='1':
+            if milestone and not milestone.isdecimal():raise GitHubSyncError('Neplatný milestone.')
+            meta=editor.metadata_values(labels,assignees,int(milestone) if milestone else None)
         with GitHubReader(token=settings.github_projects_write_token) as reader:
-            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state)
+            if meta is not None:options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
+            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
     except GitHubSyncError as exc:
         return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
-            issue={'title':title[:250],'body':body[:65536],'state':state},number=number,revision=revision,
+            issue={'title':title[:250],'body':body[:65536],'state':state,**(meta or {})},number=number,revision=revision,options=options,
             source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
     # GitHub is authoritative; cache update is best effort, not a second Issue.
     notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
