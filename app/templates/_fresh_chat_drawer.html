@@ -18,7 +18,7 @@
       <select id="karel-fresh-chat-project">
         <option value="">Vyber projekt…</option>
         {% for entry in sidebar_projects if entry.status != 'archived' %}
-        <option value="{{ entry.id }}" {% if project is defined and project and entry.id == project.id %}selected{% endif %}>{{ entry.name }}</option>
+        <option value="{{ entry.id }}" {% set active_project = navigation_project|default(project|default(none)) %}{% if active_project and entry.id == active_project.id %}selected{% endif %}>{{ entry.name }}</option>
         {% endfor %}
       </select>
       <small>Projektový kontext · změny zatím prováděj v rozhraní projektu.</small>
