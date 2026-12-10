@@ -81,7 +81,7 @@ class BeginnerProjectRoutesTests(unittest.TestCase):
                 SimpleNamespace(), name='Moje kavárna', description='Více poptávek',
                 project_mode_choice='wordpress', website_url='kavarna.example.cz', db=self.db)
         self.assertEqual(response.status_code,303)
-        self.assertIn('guide=wp-start',response.headers['location'])
+        self.assertIn('view=development',response.headers['location'])
         p=self.db.scalars(select(Project)).one()
         entries=self.db.scalars(select(ProjectMemory).where(ProjectMemory.project_id==p.id)).all()
         spec={m.kind:m for m in entries}
