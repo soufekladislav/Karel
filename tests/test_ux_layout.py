@@ -23,13 +23,10 @@ class WorkspaceUxTests(unittest.TestCase):
 
     def test_exact_primary_project_screen_groups_are_present(self):
         menu = (ROOT / 'app' / 'templates' / '_sidebar.html').read_text(encoding='utf-8')
-        for name in ('Přehled', 'Zadání', 'Vývoj', 'Testování a release',
-                     'Chat s Karlem', 'GitHub', 'Knihovny', 'Nastavení a účet'):
-            self.assertIn(name, menu)
-        self.assertIn('<summary>Další části projektu</summary>', menu)
-        self.assertIn('<summary>Nástroje a nastavení</summary>', menu)
-        self.assertIn('?view=development', menu)
-        self.assertIn('?view=testing', menu)
+        for name in ('Nástěnka','Projekt','Úkoly','Testování a release'):
+            self.assertIn(name,menu)
+        self.assertIn("{% if project_mode != 'github' %}",menu)
+        self.assertIn('<a href="/settings">Nastavení</a>',menu)
 
     def test_github_view_has_real_route_without_legacy_placeholder(self):
         page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
@@ -82,14 +79,11 @@ class WorkspaceUxTests(unittest.TestCase):
         self.assertIn("if not is_superadmin(u):", main)
         self.assertNotIn('href="/admin/github-import"', admin)
 
-    def test_project_first_run_is_a_conversation_not_forced_form(self):
-        page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
-        main = (ROOT / 'app' / 'main.py').read_text(encoding='utf-8')
-        self.assertIn('karel-starter-options', page)
-        self.assertIn('Připravit zadání s Karlem', page)
-        self.assertIn('<details class="fresh-detail"><summary>Upravit zadání ručně', page)
-        self.assertIn("guide=project-start", page)
-        self.assertIn("guide={'wordpress':'wp-start','github':'github-start','general':'project-start'}", main)
+    def test_github_workspace_and_archive_are_distinct(self):
+        page=(ROOT/'app'/'templates'/'project.html').read_text(encoding='utf-8')
+        self.assertIn("include '_github_workspace.html'",page)
+        self.assertIn('Archiv komunikace',page)
+        self.assertNotIn('id="chatComposer"',page)
 
     def test_empty_project_and_library_have_guided_actions(self):
         project = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
@@ -123,25 +117,15 @@ class WorkspaceUxTests(unittest.TestCase):
         self.assertIn("@app.post('/projects/{project_id}/mode')", main)
         self.assertIn("@app.post('/projects/{project_id}/website-url')", main)
 
-    def test_context_chat_retains_screen_and_authoritative_approval(self):
-        page = (ROOT / 'app' / 'templates' / 'project.html').read_text(encoding='utf-8')
-        base = (ROOT / 'app' / 'templates' / 'base.html').read_text(encoding='utf-8')
-        drawer = (ROOT / 'app' / 'templates' / '_assistant_drawer.html').read_text(encoding='utf-8')
-        script = (ROOT / 'app' / 'static' / 'karel-assistant.js').read_text(encoding='utf-8')
-        main = (ROOT / 'app' / 'main.py').read_text(encoding='utf-8')
-        self.assertIn("include '_assistant_drawer.html'", base)
-        self.assertIn('id="karel-assistant-launcher"', drawer)
-        self.assertIn('id="karel-assistant-project"', drawer)
-        self.assertIn('id="karel-assistant-messages"', drawer)
-        self.assertIn("body.set(\"screen_context\"", script)
-        self.assertIn('"/assistant/approve"', script)
-        self.assertIn("return_view:str=Form('chat')", main)
-        self.assertIn("return_view not in safe_views", main)
-        self.assertIn("await send_message(", main)
-        self.assertIn("response=approve_chat_actions(", main)
-        self.assertIn('Čeká na schválení', script)
-        self.assertNotIn('karel-quick-panel', page)
-
+    def test_context_chat_is_central_only(self):
+        base=(ROOT/'app'/'templates'/'base.html').read_text(encoding='utf-8')
+        drawer=(ROOT/'app'/'templates'/'_fresh_chat_drawer.html').read_text(encoding='utf-8')
+        script=(ROOT/'app'/'static'/'karel-fresh-chat.js').read_text(encoding='utf-8')
+        self.assertIn("include '_fresh_chat_drawer.html'",base)
+        self.assertNotIn("include '_assistant_drawer.html'",base)
+        self.assertIn('fresh-chat-connector.js',drawer)
+        self.assertIn('grantUrl: "/fresh-chat/bootstrap"',script)
+        self.assertIn('karel-chat-resize',drawer)
 
 if __name__ == '__main__':
     unittest.main()
