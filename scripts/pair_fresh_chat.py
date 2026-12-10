@@ -8,7 +8,7 @@ from app.config import settings
 from app.services.fresh_chat_host import configured, post_chat, TOKEN
 
 def main():
-    if not configured():
+    if not configured(pairing=True):
         print("Fresh Chat host není bezpečně nakonfigurován.", file=sys.stderr)
         return 1
     code = getpass.getpass("Jednorázový párovací kód: ")
