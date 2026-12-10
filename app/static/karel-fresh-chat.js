@@ -36,6 +36,7 @@
   }
   function mount() {
     unmount();
+    if (host.dataset.configured !== "1") { container.textContent = "Fresh Chat čeká na konfiguraci nebo není pro tento účet povolen."; return; }
     if (!select.value) {
       container.textContent = "Vyber projekt, se kterým chceš pracovat.";
       return;
