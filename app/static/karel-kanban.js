@@ -1,14 +1,16 @@
 (() => {
   "use strict";
   const board=document.getElementById("dev-kanban");
-  if(!board)return;
+  const source=document.getElementById("dev-sync-context");
+  if(!source)return;
   const message=document.getElementById("dev-board-message");
   const filter=document.getElementById("dev-milestone-filter");
   const sync=document.getElementById("dev-sync");
-  const base="/projects/"+board.dataset.project+"/github/board/";
+  const base="/projects/"+source.dataset.project+"/github/board/";
+  source.querySelectorAll("time[datetime]").forEach(el=>{const d=new Date(el.dateTime);if(!isNaN(d))el.textContent=new Intl.DateTimeFormat("cs-CZ",{dateStyle:"short",timeStyle:"short"}).format(d);});
   let moving=null,busy=false;
   function notify(s){message.textContent=s;}
-  function lock(value){busy=value;board.setAttribute("aria-busy",String(value));if(sync)sync.disabled=value;board.querySelectorAll(".dev-move").forEach(s=>s.disabled=value);}
+  function lock(value){busy=value;if(board)board.setAttribute("aria-busy",String(value));if(sync)sync.disabled=value;board?.querySelectorAll(".dev-move").forEach(s=>s.disabled=value);}
   function counts(){
     board.querySelectorAll(".dev-lane").forEach(lane=>{
       const cards=lane.querySelectorAll(".dev-issue");
@@ -22,7 +24,7 @@
     board.querySelectorAll(".dev-issue").forEach(el=>{el.hidden=!!filter.value&&el.dataset.milestone!==filter.value;});
     counts();
   }
-  filter.addEventListener("change",applyFilter);
+  filter?.addEventListener("change",applyFilter);
   async function post(path,payload){
     const res=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"same-origin",cache:"no-store"});
     const data=await res.json().catch(()=>({ok:false,error:"Server nevrátil platnou odpověď."}));
@@ -48,24 +50,24 @@
     }catch(error){notify(error.message+" Karta zůstala na původním místě.");}
     finally{lock(false);}
   }
-  board.addEventListener("dragstart",e=>{
+  board?.addEventListener("dragstart",e=>{
     const card=e.target.closest(".dev-issue");
     if(busy||!card||card.draggable!==true||e.target.closest("a,select,button,input")){e.preventDefault();return;}
     moving=card;e.dataTransfer.setData("text/plain",card.dataset.number);e.dataTransfer.effectAllowed="move";
   });
-  board.addEventListener("dragover",e=>{const lane=e.target.closest(".dev-lane");if(moving&&!busy&&lane){e.preventDefault();lane.classList.add("dev-drop");e.dataTransfer.dropEffect="move";}});
-  board.addEventListener("dragleave",e=>{const lane=e.target.closest(".dev-lane");if(lane&&!lane.contains(e.relatedTarget))lane.classList.remove("dev-drop");});
-  board.addEventListener("drop",e=>{const lane=e.target.closest(".dev-lane");if(!moving||!lane)return;e.preventDefault();const card=moving;moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));move(card,lane);});
-  board.addEventListener("dragend",()=>{moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));});
-  board.addEventListener("change",e=>{if(!e.target.matches(".dev-move"))return;const lane=[...board.querySelectorAll(".dev-lane")].find(l=>l.dataset.lane===e.target.value);e.target.value="";move(e.target.closest(".dev-issue"),lane);});
+  board?.addEventListener("dragover",e=>{const lane=e.target.closest(".dev-lane");if(moving&&!busy&&lane){e.preventDefault();lane.classList.add("dev-drop");e.dataTransfer.dropEffect="move";}});
+  board?.addEventListener("dragleave",e=>{const lane=e.target.closest(".dev-lane");if(lane&&!lane.contains(e.relatedTarget))lane.classList.remove("dev-drop");});
+  board?.addEventListener("drop",e=>{const lane=e.target.closest(".dev-lane");if(!moving||!lane)return;e.preventDefault();const card=moving;moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));move(card,lane);});
+  board?.addEventListener("dragend",()=>{moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));});
+  board?.addEventListener("change",e=>{if(!e.target.matches(".dev-move"))return;const lane=[...board.querySelectorAll(".dev-lane")].find(l=>l.dataset.lane===e.target.value);e.target.value="";move(e.target.closest(".dev-issue"),lane);});
   async function refresh(force=false){
-    if(board.dataset.refresh!=="1"||busy||moving||document.hidden||(!force&&board.querySelector("details[open]")))return;
+    if(source.dataset.refresh!=="1"||busy||moving||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
     lock(true);notify("Kontroluji synchronizaci GitHubu…");
     try{const data=await post("refresh",{force});if(data.refreshed){location.reload();return;}notify(data.message||"GitHub snímek je aktuální v rámci pětiminutového intervalu.");}
     catch(error){notify("Synchronizace selhala: "+error.message);}
     finally{lock(false);}
   }
   if(sync)sync.addEventListener("click",()=>refresh(true));
-  applyFilter();
-  if(board.dataset.refresh==="1"){refresh();setInterval(()=>refresh(),300000);}
+  if(board)applyFilter();
+  if(source.dataset.refresh==="1"&&(source.dataset.auto==="1"||source.dataset.empty==="1")){refresh();if(source.dataset.auto==="1")setInterval(()=>refresh(),300000);}
 })();
