@@ -71,12 +71,53 @@ PAIR_ERRORS = {
     "remote_unavailable": "Fresh Chat nebo AI Engine není dostupný pro ověření.",
     "remote_rejected": "Fresh Chat párování odmítl. Zkontroluj verzi a registraci aplikace.",
     "network": "Nepodařilo se spojit s Fresh Chatem.",
+    "disabled": "Fresh Chat je vypnutý v serverové konfiguraci.",
+    "user_not_enabled": "Tento účet není v seznamu povolených uživatelů Fresh Chatu.",
+    "host_auth": "Fresh Chat odmítl registraci aplikace nebo její servisní klíč.",
+    "origin_mismatch": "Registrovaný origin Fresh Chatu neodpovídá APP_URL Karla.",
+    "callback_denied": "Fresh Chat nedostal potvrzení oprávnění z /v1/chat/context.",
+    "callback_unavailable": "Fresh Chat se nedostal k pracovnímu kontextu Karla. Zkontroluj callback, databázi a dostupnost serveru.",
+    "billing_changed": "Provozní klíč aplikace se změnil. Obnov párování s aktuálním klíčem AI Engine.",
+    "context_size": "Pracovní kontext překročil povolenou velikost.",
+    "context_invalid": "Vybraný projekt nebo pracovní kontext není pro tento účet dostupný.",
+    "session_prepare": "Karel nedokázal vytvořit lokální relaci. Zkontroluj databázové schéma a serverové logy.",
+    "identity_failed": "Fresh Chat nedokázal vytvořit nebo ověřit pracovní identitu.",
 }
 
 
+def activation_error(user):
+    if not settings.fresh_chat_enabled:return "disabled"
+    if not configured():return "configuration"
+    ids={x.strip() for x in settings.fresh_chat_user_ids.split(",") if x.strip()}
+    if not user or (ids and str(user.id) not in ids):return "user_not_enabled"
+    return None
+
 def enabled(user) -> bool:
-    ids = {x.strip() for x in settings.fresh_chat_user_ids.split(",")}
-    return bool(user and configured() and (not any(ids) or str(user.id) in ids))
+    return activation_error(user) is None
+
+# Only exact, known messages from the fixed central origin are mapped.
+# Raw upstream bodies, secrets and exception messages are never relayed.
+SESSION_ERRORS={
+    "Aplikace není autorizována.":"host_auth",
+    "Nepovolený origin.":"origin_mismatch",
+    "Přístup k pracovnímu kontextu byl odepřen.":"callback_denied",
+    "Pracovní kontext není dostupný.":"callback_unavailable",
+    "Provozní API klíč aplikace se změnil nebo není ověřený.":"billing_changed",
+    "Aplikaci je nutné spárovat s provozním API klíčem.":"host_auth",
+    "Pracovní data překročila limit.":"context_size",
+    "Pracovní kontext překročil limit.":"context_size",
+    "Aplikace neposkytla revizi oprávnění.":"context_invalid",
+    "Aplikace nepotvrdila rozsah pracovních dat.":"context_invalid",
+    "Identita již není propojena.":"identity_failed",
+}
+def remote_error(path,status,message):
+    if path=="/v1/embed/sessions":
+        if isinstance(message,str) and message in SESSION_ERRORS:return SESSION_ERRORS[message]
+        if status==401:return "host_auth"
+        if status==403:return "callback_denied"
+    return ("credits" if status==402 else "remote_unavailable" if status>=500 else
+        "expired" if message in ("Invalid or expired pairing","Invalid pairing") else
+        "connector" if message in ("Chybí samostatný provozní API klíč aplikace.","Provozní API klíč aplikace není ověřený nebo nemá kredity.") else "remote_rejected")
 
 
 def service_authorized(headers) -> bool:
@@ -150,10 +191,7 @@ def post_chat(path: str, payload: dict) -> dict:
         raise ChatHostError("remote_rejected") from None
     if res.status_code not in (200, 201) or not isinstance(result, dict) or result.get("ok") is not True:
         message = result.get("error", "") if isinstance(result, dict) else ""
-        code = ("credits" if res.status_code == 402 else "remote_unavailable" if res.status_code >= 500 else
-                "expired" if message in ("Invalid or expired pairing", "Invalid pairing") else
-                "connector" if message in ("Chybí samostatný provozní API klíč aplikace.", "Provozní API klíč aplikace není ověřený nebo nemá kredity.") else "remote_rejected")
-        raise ChatHostError(code)
+        raise ChatHostError(remote_error(path,res.status_code,message))
     return result
 
 
