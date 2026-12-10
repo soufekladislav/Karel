@@ -69,3 +69,16 @@ body{overflow:visible}
  .karel-chat-resize{display:none!important}
  .karel-assistant-selection select{font-size:16px}
 }
+
+/* Two-column workspace cards; only wider tables and work surfaces span both. */
+.fresh-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.fresh-card-grid>*,.page .fresh-card-grid>.fresh-detail,.page .fresh-card-grid>.card,.page .fresh-card-grid>.dev-panel{margin:0!important;min-width:0}
+.fresh-span-all{grid-column:1/-1}
+.fresh-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.fresh-card-heading h3{margin:0}
+.page .fresh-card-grid .fresh-detail>summary{min-height:44px}
+.page .library-search-row .fresh-search{flex:1 1 540px;max-width:760px;min-width:0;gap:8px;flex-wrap:wrap}
+.page .library-search-row .fresh-search input[type=search]{flex:1 1 180px;width:auto;min-width:120px}
+.page .library-search-row .fresh-search select{flex:0 1 155px;width:auto;min-width:100px;max-width:200px}
+.page .library-search-row .fresh-search button{flex:0 0 auto}
+@media(max-width:760px){.fresh-card-grid{grid-template-columns:minmax(0,1fr)}.page .library-search-row .fresh-search input[type=search]{flex-basis:100%}.page .library-search-row .fresh-search select{flex:1 1 110px;max-width:none}}
