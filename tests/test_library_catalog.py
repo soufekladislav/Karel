@@ -1,0 +1,49 @@
+"""Real catalogue search and account isolation regression tests."""
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.database import Base
+from app.models import User, LibraryItem
+from app.services import library_catalog
+from app import main
+
+class LibraryCatalogTests(unittest.TestCase):
+    def test_search_is_accent_insensitive_and_uses_structured_records(self):
+        for q in ("vyhledavani","Fresh Search Filter","Ema","autocomplete"):
+            with self.subTest(q=q):
+                self.assertEqual(library_catalog.search_components(q)[0]["id"],"fresh-search-filter")
+        self.assertEqual(library_catalog.search_components("neexistujici-komponenta"),[])
+        self.assertIn("specification",library_catalog.context_catalog()[0])
+        self.assertIn("github.com/search?",library_catalog.github_discovery_url("python ui"))
+
+    def test_suggestions_do_not_expose_other_accounts(self):
+        engine=create_engine("sqlite+pysqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        try:
+            with sessionmaker(bind=engine)() as db:
+                one=User(email="one@example.invalid",password_hash="x")
+                two=User(email="two@example.invalid",password_hash="x")
+                db.add_all([one,two]);db.flush()
+                db.add_all([LibraryItem(owner_id=one.id,title="Search OWN",category="design"),
+                            LibraryItem(owner_id=two.id,title="Search FOREIGN",category="design")])
+                db.commit()
+                req=SimpleNamespace(session={"library_search_csrf":"test-token"},headers={"X-CSRF-Token":"test-token"})
+                with patch.object(main,"require_user",return_value=one):
+                    response=main.library_suggest(req,{"q":"search"},db)
+                    data=json.loads(response.body)
+                    titles=[i["title"] for i in data["results"]]
+                    self.assertIn("Fresh Search Filter",titles)
+                    self.assertIn("Search OWN",titles)
+                    self.assertNotIn("Search FOREIGN",titles)
+                    req.headers={}
+                    with self.assertRaises(main.HTTPException) as cm:
+                        main.library_suggest(req,{"q":"search"},db)
+                    self.assertEqual(cm.exception.status_code,403)
+        finally:
+            engine.dispose()
+
+if __name__=="__main__":
+    unittest.main()
