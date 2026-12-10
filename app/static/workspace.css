@@ -56,3 +56,16 @@ body{overflow:visible}
   .page.with-global-sidebar .form-grid.cols2{grid-template-columns:1fr}
   .page.with-global-sidebar .system-list div{overflow-wrap:anywhere}
 }
+
+.karel-assistant-launcher[hidden]{display:none!important}
+.karel-chat-admin-link{display:block;color:#526b12;font-size:12px;margin-top:5px;text-decoration:underline}
+#karel-fresh-chat-container>.karel-chat-notice strong{display:block;margin-bottom:8px;font-size:15px}
+#karel-fresh-chat-container>.karel-chat-notice .btn{font-size:13px;margin:0 6px 6px 0}
+.karel-assistant-drawer{position:fixed;right:24px;bottom:22px;max-width:calc(100vw - 24px)}
+@media(max-width:767px){
+ .karel-floating-assistant{right:12px;bottom:14px}
+ .karel-assistant-drawer{position:fixed;inset:0 0 auto 0;width:100%!important;max-width:100%;height:100dvh;min-height:0;max-height:100dvh;border-radius:0}
+ .karel-assistant-drawer-head{padding-top:max(12px,env(safe-area-inset-top))}
+ .karel-chat-resize{display:none!important}
+ .karel-assistant-selection select{font-size:16px}
+}
