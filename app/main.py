@@ -38,7 +38,7 @@ from .services.fresh_core_project import (
 from .services.fresh_core_reader import FreshCoreError
 from .services.actions import execute_pending_action, dismiss_pending_action, parse_pending, pending_group, execute_pending_group, choose_pending_field
 from .services.files import absolute_path, create_bundle, save_library_upload, absolute_library_path
-from .services import fresh_key, fresh_chat_host
+from .services import fresh_key, fresh_chat_host, integration_health
 import secrets
 from .services.github_connector import GitHubReader, GitHubSyncError, validate_repository
 from .services.github_snapshot_store import upsert_snapshot
@@ -412,8 +412,11 @@ def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get
         grant = result.get("grant")
         if not isinstance(grant, str) or not grant or len(grant) > 512:
             raise ValueError()
+        integration_health.record("chat","verified","Fresh Chat potvrdil projektovou relaci a callback. Odpověď modelu není součástí tohoto testu.")
         return JSONResponse({"grant": grant})
-    except Exception:
+    except Exception as exc:
+        code=exc.code if isinstance(exc,fresh_chat_host.ChatHostError) else "network" if isinstance(exc,httpx.RequestError) else "remote_rejected"
+        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS.get(code,"Fresh Chat relaci nepotvrdil."))
         try:
             fresh_chat_host.revoke(db, u.id, group)
         except Exception:
@@ -1442,18 +1445,62 @@ def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=D
     if not is_superadmin(u): raise HTTPException(403)
     pair_code=pair_code.strip()
     if not fresh_chat_host.TOKEN.fullmatch(pair_code):
+        integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['invalid'])
         return RedirectResponse('/admin?chat_pair=invalid',303)
     if not fresh_chat_host.configured(pairing=True):
+        integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['configuration'])
         return RedirectResponse('/admin?chat_pair=configuration',303)
     try:
         fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
+        integration_health.record('chat','paired','Párování potvrzeno. Ověř projektovou relaci.')
         return RedirectResponse('/admin?chat_pair=ok',303)
     except fresh_chat_host.ChatHostError as exc:
+        integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Párování odmítnuto.'))
         return RedirectResponse('/admin?chat_pair='+exc.code,303)
     except httpx.RequestError:
+        integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['network'])
         return RedirectResponse('/admin?chat_pair=network',303)
     except Exception:
+        integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['remote_rejected'])
         return RedirectResponse('/admin?chat_pair=remote_rejected',303)
+
+@app.post('/admin/integrations/check')
+def admin_integration_check(request:Request, name:str=Form(...), project_id:int=Form(0), db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    if not is_superadmin(u): raise HTTPException(403)
+    if name not in integration_health.NAMES: raise HTTPException(400)
+    if name=='chat':
+        project=db.get(Project,project_id) if project_id else None
+        role=project_role(db,u,project) if project else ''
+        if not fresh_chat_host.enabled(u):
+            state,detail='unverified','Fresh Chat není povolen nebo chybí konfigurace.'
+        elif not role or project.status=='archived':
+            state,detail='unverified','Vyber aktivní projekt pro ověření pracovní relace.'
+        else:
+            group=secrets.token_urlsafe(32)
+            try:
+                payload=fresh_chat_host.new_session(db,u,project,role,group,'development',secrets.token_urlsafe(32))
+                result=fresh_chat_host.post_chat('/v1/embed/sessions',payload)
+                if not isinstance(result.get('grant'),str) or not result['grant'] or len(result['grant'])>512:
+                    raise ValueError()
+                state,detail='verified','Fresh Chat potvrdil projektovou relaci a callback. Bez volání AI modelu.'
+            except fresh_chat_host.ChatHostError as exc:
+                state,detail='failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Fresh Chat relaci odmítl.')
+            except httpx.RequestError:
+                state,detail='failed',fresh_chat_host.PAIR_ERRORS['network']
+            except Exception:
+                db.rollback()
+                state,detail='failed','Projektovou relaci se nepodařilo ověřit.'
+            finally:
+                try: fresh_chat_host.revoke(db,u.id,group)
+                except Exception: db.rollback()
+    else:
+        project=db.get(Project,project_id) if project_id else None
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==project_id)) if project and project.status!='archived' else None
+        state,detail=integration_health.github_probe(name,link)
+    if not integration_health.record(name,state,detail):
+        return RedirectResponse('/admin?integration_error=storage#integrations',303)
+    return RedirectResponse('/admin#integrations',303)
 
 @app.post('/admin/users')
 def create_user(request:Request,email:str=Form(...),name:str=Form(''),password:str=Form(...),role:str=Form('user'),db:Session=Depends(get_db)):
@@ -1501,7 +1548,9 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
         'files': db.scalar(select(func.count(ProjectFile.id))) or 0,
         'library': db.scalar(select(func.count(LibraryItem.id))) or 0,
     }
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS))
+    projects=db.scalars(select(Project).where(Project.status!='archived').order_by(Project.name)).all()
+    links={l.project_id:l for l in db.scalars(select(GitHubRepoLink)).all()}
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
@@ -1672,7 +1721,9 @@ def github_board_move(request:Request, project_id:int, body:dict, db:Session=Dep
         with GitHubReader(token=settings.github_projects_write_token) as reader:
             changed=move_issue(reader,snap,repo,number,lane)
     except GitHubSyncError as exc:
+        integration_health.record("github_write","failed","GitHub nepotvrdil přesun karty. Zkontroluj oprávnění a mapování stavu.")
         return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
+    integration_health.record('github_write','verified','GitHub potvrdil skutečný přesun karty a zpětné čtení jejího stavu.')
     # The mutation was read back from GitHub. Update only that cached field;
     # do not change the timestamp of the last full synchronization.
     try:
