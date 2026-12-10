@@ -58,11 +58,26 @@ def workspace(link):
     for row in snap.get("releases", []):
         if isinstance(row.get("id"),int):
             releases.append(dict(row,url=base+"/releases/tag/"+quote(str(row.get("tag_name") or ""),safe="")))
+    open_pr_rows=[dict(p,url=base+"/pull/"+str(p["number"])) for p in snap.get("pull_requests",[]) if p.get("state")=="open" and type(p.get("number")) is int]
+    active_shas={sha}|{p.get("head") for p in open_pr_rows if p.get("head")}
+    current_runs={}
+    for run in sorted(snap.get("workflow_runs",[]),key=lambda w:w.get("created_at") or "",reverse=True):
+        if run.get("head_sha") in active_shas and run.get("head_sha"):
+            current_runs.setdefault((run.get("name"),run.get("head_sha")),run)
     return dict(available=bool(snap),base=base,repo=repo,sha=sha,
         fetched_at=snap.get("fetched_at"),error=bool(link and link.last_error),partial=any((snap.get("partial") or {}).get(k) for k in ("issues","prs","projects","milestones","releases")),
         lanes=[dict(key=k,label=label,items=lanes[k]) for k,label in LANES],
         issues=issues,open_count=sum(i["state"]=="open" for i in issues),
-        testing_count=len(lanes["testing"]),docs=docs,description=snap.get("description"),
+        testing_count=len(lanes["testing"]),working_count=len(lanes["working"]),
+        projects_errors=snap.get("projects_v2_errors",[]),
+        board_available=bool(snap.get("projects_v2")) and snap.get("projects_v2_status")=="ok" and not (snap.get("partial") or {}).get("projects"),
+        linked=bool(link),
+        open_pr_rows=open_pr_rows[:8],
+        recent_closed=sorted([i for i in issues if i["state"]=="closed"],key=lambda i:i.get("closed_at") or "",reverse=True)[:5],
+        priority_issues=[i for i in issues if i["state"]=="open" and (i.get("title","").startswith("P0") or any(str(l).lower() in ("p0","priority: critical","critical") for l in i.get("labels",[])))][:8],
+        active_failures=[w for w in current_runs.values() if w.get("conclusion")=="failure"][:5],
+        actions_available=snap.get("actions_status")=="ok",
+        docs=docs,description=snap.get("description"),
         milestones=milestones,milestones_available=snap.get("milestones_available",False),
         releases=releases,releases_available=snap.get("releases_available",False),
         next_release=next((m for m in milestones if m.get("state")=="open"),None),

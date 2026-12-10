@@ -57,6 +57,17 @@ BUILTIN_COMPONENTS = (
         "spec":"/static/library/fresh-typography/v1/README.md",
         "assets":({"label":"CSS","url":"/static/library/fresh-typography/v1/typography.css"},),
     },
+    {
+        "id":"fresh-form","title":"Fresh Form – editace a formuláře","version":"1.0.0",
+        "category":"Standard / UX a formuláře",
+        "status":"standard schválen · komponenta pro skryté vstupy",
+        "description":"Jednotné formuláře, režim editace, validace, zachování rozepsaného obsahu, revize vzdálených dat a bezpečné zobrazení zadávaných hesel a klíčů.",
+        "tags":("formulář","editace","heslo","klíč","password","secret","UX","CSS","JavaScript"),
+        "source":"https://github.com/soufekladislav/Karel",
+        "source_label":"Karel · Fresh Form",
+        "spec":"/static/library/fresh-form/v1/README.md",
+        "assets":({"label":"JavaScript","url":"/static/library/fresh-form/v1/form.js"},{"label":"CSS","url":"/static/library/fresh-form/v1/form.css"}),
+    },
 )
 DISCOVERY_SOURCES = (
     {"title": "GitHub Topics · Python", "url": "https://github.com/topics/python", "description": "Repozitáře a knihovny podle tématu."},

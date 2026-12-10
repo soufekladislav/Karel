@@ -124,7 +124,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.45-workspace-chat'
+APP_VERSION = '2.0.0-alpha.46-operational-workspace'
 
 
 PROJECT_SPEC_KINDS = {
@@ -572,10 +572,21 @@ def create_project(request: Request, name: str=Form(...), description: str=Form(
 @app.get('/projects/{project_id}', response_class=HTMLResponse)
 def project_view(request: Request, project_id: int, chat_id: int|None=None, view: str='development', db: Session=Depends(get_db)):
     u=require_user(request,db); p=get_project_or_404(db,u,project_id)
-    allowed_views={'chat','tasks','development','outputs','history','files','settings','docs','components','releases','testing','github','website','manage'}
+    allowed_views={'chat','tasks','development','outputs','history','files','settings','docs','components','releases','testing','github','website','manage','staging'}
     if view not in allowed_views: view='development'
     if view == 'github':
         return RedirectResponse(f'/projects/{p.id}/github', 303)
+    if view == 'staging':
+        from .services.staging_preview import preview_url
+        spec=project_spec(db,p.id)
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+        mode=project_mode(spec.get('project_type'),github_linked=bool(link))
+        row=db.scalar(select(ProjectMemory).where(ProjectMemory.project_id==p.id,
+            ProjectMemory.kind=='staging_preview_url').order_by(ProjectMemory.id.desc()))
+        url=preview_url(row.content if row else '')
+        return templates.TemplateResponse('project.html',ctx(request,u,project=p,view=view,
+            project_mode=mode,staging_url=url,can_manage_staging=is_superadmin(u) and can_manage_project(db,u,p) and p.status!='archived',
+            notice=request.query_params.get('notice',''),error=request.query_params.get('error','')))
     # GitHub work surfaces do not create or load legacy chat threads, seven
     # workflow stages, or cross-app configuration on every navigation.
     if view in ('development','docs','tasks','testing','releases'):
@@ -779,6 +790,24 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
         can_import_portfolio=is_superadmin(u),
         project_people=project_people(db,p),project_spec=spec,stages=stages,stage_alerts=stage_alerts,stage_statuses=STAGE_STATUSES,document_memories=document_memories,task_groups=task_groups,fresh_link=fresh_link,fresh_key_error=fresh_error,fresh_key_requests=fresh_requests,manifest_info=manifest_info,proposals=proposals,pending_action_data=pending_action_data,latest_pending_ids=latest_pending_ids,
         notice=request.query_params.get('notice',''),notice_url=request.query_params.get('notice_url',''),notice_label=request.query_params.get('notice_label','Otevřít'),error=request.query_params.get('error','')))
+
+@app.post('/projects/{project_id}/staging/preview')
+def set_staging_preview(request:Request,project_id:int,url:str=Form(''),db:Session=Depends(get_db)):
+    from .services.staging_preview import preview_url
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,manage=True)
+    if not is_superadmin(u) or p.status=='archived':raise HTTPException(403)
+    cleaned=preview_url(url)
+    if url.strip() and not cleaned:
+        return RedirectResponse(f'/projects/{p.id}?view=staging&error='+quote('Použij samostatnou HTTPS staging subdoménu Fresh Crackers, bez hesel, parametrů a cesty.'),303)
+    row=db.scalar(select(ProjectMemory).where(ProjectMemory.project_id==p.id,ProjectMemory.kind=='staging_preview_url').order_by(ProjectMemory.id.desc()))
+    if row:
+        row.content=cleaned
+        row.verified=False
+    elif cleaned:
+        db.add(ProjectMemory(project_id=p.id,kind='staging_preview_url',title='Staging URL',content=cleaned,verified=False))
+    db.commit()
+    return RedirectResponse(f'/projects/{p.id}?view=staging&notice='+quote('Adresa náhledu uložena. Nasazený build zatím není ověřený.'),303)
 
 @app.post('/projects/{project_id}/mode')
 def choose_existing_project_mode(request: Request, project_id: int,
@@ -1822,6 +1851,60 @@ def github_board_write_allowed(user, project, link):
         return False
 
 
+def github_issue_editor_context(request,db,project_id,number):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_board_write_allowed(u,p,link):raise HTTPException(403,"Zápis do GitHubu není povolen.")
+    if type(number) is not int or number<=0:raise HTTPException(400)
+    return u,p,link
+
+@app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
+def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
+    from .services import github_issue_editor as editor
+    u,p,link=github_issue_editor_context(request,db,project_id,number)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            issue=editor.load(reader,link.repository_full_name,number,settings.github_allowed_owners)
+    except GitHubSyncError as exc:
+        return RedirectResponse(f'/projects/{p.id}?view=tasks&error='+quote(str(exc)[:300]),303)
+    return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',
+        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),
+        source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=''))
+
+@app.post('/projects/{project_id}/github/issues/{number}/edit')
+def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=Form(...),
+        body:str=Form(''),state:str=Form(...),revision:str=Form(...),db:Session=Depends(get_db)):
+    from .services import github_issue_editor as editor
+    from .services.github_snapshot_codec import encode_snapshot
+    u,p,link=github_issue_editor_context(request,db,project_id,number)
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state)
+    except GitHubSyncError as exc:
+        return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
+            issue={'title':title[:250],'body':body[:65536],'state':state},number=number,revision=revision,
+            source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
+    # GitHub is authoritative; cache update is best effort, not a second Issue.
+    notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
+    try:
+        db.refresh(link)
+        snapshot=decode_snapshot(link.snapshot_json)
+        if str(snapshot.get('repository','')).casefold()==link.repository_full_name.casefold():
+            for idx,row in enumerate(snapshot.get('issues',[])):
+                if row.get('number')==number:
+                    snapshot['issues'][idx]=editor._issue(result)
+                    break
+            link.snapshot_json=encode_snapshot(snapshot)
+        link.last_synced_at=None
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='github_issue_updated',detail='GitHub Issue #'+str(number)+' verified'))
+        db.commit()
+    except Exception:
+        db.rollback()
+        notice+=' Místní snímek nelze aktualizovat; obnov data.'
+    return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
+
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
     u=require_user(request,db)
@@ -1874,7 +1957,7 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
         return JSONResponse({"ok":False,"error":"Projekt není připojen nebo je archivovaný."},status_code=409)
     now=datetime.utcnow()
     # Protect API quota; visible board polling is at most once per 5 minutes.
-    if link.last_synced_at and (now-link.last_synced_at).total_seconds()<300 and body.get("force") is not True:
+    if decode_snapshot(link.snapshot_json) and link.last_synced_at and (now-link.last_synced_at).total_seconds()<300 and body.get("force") is not True:
         return JSONResponse({"ok":True,"refreshed":False})
     if body.get("force") is True and link.updated_at and (now-link.updated_at).total_seconds()<15:
         return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
@@ -1887,9 +1970,11 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
         if snap.get("private") and not private_mode:
             raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
         upsert_snapshot(db,p.id,u.id,snap)
-        return JSONResponse({"ok":True,"refreshed":True})
+        return JSONResponse({"ok":True,"refreshed":True,"partial":any(snap.get("partial",{}).values())})
     except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
         db.rollback()
+        link.last_error=str(exc)[:350]
+        db.commit()
         return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
 
 

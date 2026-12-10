@@ -75,15 +75,19 @@ def main():
                     page.goto(origin+"/login",wait_until="domcontentloaded")
                     page.locator("input[name=email]").fill("qa@example.invalid")
                     page.locator("input[name=password]").fill("test-only-password")
+                    page.locator(".fresh-secret-toggle").click()
+                    assert page.locator("input[name=password]").get_attribute("type")=="text"
+                    page.locator(".fresh-secret-toggle").click()
+                    assert page.locator("input[name=password]").get_attribute("type")=="password"
                     page.locator("button[type=submit]").first.click()
                     page.wait_for_url(origin+"/")
                     routes=[("portfolio","/"),("library","/library"),("settings","/settings"),
                             ("account","/account"),("admin","/admin"),("import","/github/import")]
                     routes += [("github-"+v,f"/projects/{ids[0]}?view={v}") for v in
-                               ("development","docs","tasks","testing","releases","manage","settings","files","history","components","outputs","chat")]
+                               ("development","docs","tasks","staging","testing","releases","manage","settings","files","history","components","outputs","chat")]
                     routes += [("github-source",f"/projects/{ids[0]}/github")]
-                    routes += [("wp-"+v,f"/projects/{ids[1]}?view={v}") for v in ("development","docs","tasks","website","testing","manage")]
-                    routes += [("general-"+v,f"/projects/{ids[2]}?view={v}") for v in ("development","docs","tasks","testing")]
+                    routes += [("wp-"+v,f"/projects/{ids[1]}?view={v}") for v in ("development","docs","tasks","website","staging","testing","manage")]
+                    routes += [("general-"+v,f"/projects/{ids[2]}?view={v}") for v in ("development","docs","tasks","staging","testing")]
                     for label,path in routes:
                         try:
                             page_errors.clear()
@@ -106,7 +110,13 @@ def main():
                                 assert page.evaluate("window.scrollY")>0,"Document does not scroll"
                                 assert page.locator(".dev-document h3").count()>0,"Markdown headings not rendered"
                                 page.screenshot(path=str(output/f"{w}-docs.png"))
-                            if label in ("github-development","github-tasks","admin","library"):
+                            if label=="github-tasks":
+                                assert page.locator("input[type=search][name=q]").bounding_box()["width"]>=120,"Collapsed search input"
+                            if label=="settings" and w==1440:
+                                assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
+                            if label.endswith("-staging"):
+                                assert "Testovací prostředí není nastavené" in page.locator("main").inner_text()
+                            if label in ("github-development","github-tasks","admin","library","settings","github-staging"):
                                 page.screenshot(path=str(output/f"{w}-{label}.png"))
                         except Exception as exc:
                             errors.append(f"{w} {label}: {exc}")
@@ -124,7 +134,7 @@ def main():
                     context.close()
                 browser.close()
             if errors:raise AssertionError("\n".join(errors))
-            print("Browser acceptance passed: 29 routes × desktop/mobile, scroll and Chat disabled state")
+            print("Browser acceptance passed: 32 routes × desktop/mobile, scroll and Chat disabled state")
         finally:
             server.should_exit=True
             thread.join(timeout=10)

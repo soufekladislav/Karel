@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container fresh-clean">
+<header class="view-head"><div><h1>Upravit Issue #{{ number }}</h1><p>{{ project.name }} · přímé uložení na GitHub</p></div><a class="btn secondary" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a></header>
+{% if editor_error %}<p role="alert" class="project-alert error">{{ editor_error }} Rozepsané hodnoty zůstaly ve formuláři.</p>{% endif %}
+<section class="card"><form class="form-grid" method="post" action="/projects/{{ project.id }}/github/issues/{{ number }}/edit">
+<input type="hidden" name="revision" value="{{ revision }}">
+<label>Název<input name="title" value="{{ issue.title }}" maxlength="250" required></label>
+<label>Popis (Markdown)<textarea name="body" rows="16">{{ issue.body }}</textarea></label>
+<label>Stav Issue<select name="state"><option value="open" {% if issue.state=='open' %}selected{% endif %}>Otevřené</option><option value="closed" {% if issue.state=='closed' %}selected{% endif %}>Uzavřené (dokončeno)</option></select></label>
+<p class="muted">Stav Issue je oddělený od sloupce GitHub Projects. Při uložení se ověří revize a výsledek na GitHubu.</p>
+<div class="fresh-card-heading"><button class="btn primary" type="submit">Uložit na GitHub</button><a class="btn secondary" href="/projects/{{ project.id }}?view=tasks">Zrušit</a>{% if editor_error %}<a href="/projects/{{ project.id }}/github/issues/{{ number }}/edit" target="_blank" rel="noopener noreferrer">Otevřít aktuální verzi vedle rozepsané ↗</a>{% endif %}</div>
+</form></section></div>
+{% endblock %}

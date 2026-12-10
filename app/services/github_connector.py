@@ -195,11 +195,25 @@ query($id:ID!, $cursor:String) { node(id:$id) { ... on Issue {
 } } }
 """
 
+def graphql_error_code(result):
+    """Stable safe categories only; upstream message may contain private data."""
+    errors=result.get("errors",[]) if isinstance(result,dict) else []
+    types={str(e.get("type") or (e.get("extensions") or {}).get("type") or
+               (e.get("extensions") or {}).get("code") or "").upper()
+           for e in errors if isinstance(e,dict)}
+    if types & {"FORBIDDEN","UNAUTHORIZED","INSUFFICIENT_SCOPES","RESOURCE_NOT_ACCESSIBLE"}:return "permissions"
+    if types & {"RATE_LIMITED","RATE_LIMIT"}:return "rate_limit"
+    if types & {"NOT_FOUND"}:return "not_found"
+    if types & {"GRAPHQL_VALIDATION_FAILED","VALIDATION","UNDEFINEDFIELD","UNDEFINED_FIELD"}:return "query_invalid"
+    return "graphql_error"
+
+
 class GitHubReader:
     def __init__(self, token: str = "", client: httpx.Client | None = None):
         self.token = token or ""
         self.client = client or httpx.Client(timeout=20, follow_redirects=False)
         self._owns_client = client is None
+        self.last_graphql_error = None
 
     def __enter__(self):
         return self
@@ -219,14 +233,17 @@ class GitHubReader:
     def _request(self, method, endpoint, *, params=None, data=None, optional=False):
         # Endpoint is constructed only from validated repo names and static paths.
         url = GRAPHQL_URL if endpoint == "graphql" else API_ROOT + endpoint
+        if endpoint == 'graphql': self.last_graphql_error = None
         try:
             res = self.client.request(method, url, headers=self._headers(),
                                       params=params, json=data, timeout=20)
         except httpx.RequestError as exc:
+            if endpoint == 'graphql': self.last_graphql_error = 'network'
             if optional:
                 return None
             raise GitHubSyncError("GitHub API je nedostupné (síťové spojení).") from exc
         if res.status_code >= 400:
+            if endpoint == 'graphql': self.last_graphql_error = 'http_' + str(res.status_code)
             if optional:
                 return None
             if res.status_code == 401:
@@ -237,8 +254,12 @@ class GitHubReader:
                 raise GitHubSyncError("Repozitář nebyl nalezen nebo nemáš oprávnění (404).")
             raise GitHubSyncError("GitHub API vrátilo HTTP " + str(res.status_code) + ".")
         try:
-            return res.json()
+            result = res.json()
+            if endpoint == 'graphql' and isinstance(result,dict) and result.get('errors'):
+                self.last_graphql_error = graphql_error_code(result)
+            return result
         except ValueError as exc:
+            if endpoint == 'graphql': self.last_graphql_error = 'invalid_response'
             if optional:
                 return None
             raise GitHubSyncError("GitHub API nevrátilo platnou JSON odpověď.") from exc
@@ -348,7 +369,8 @@ class GitHubReader:
 
         projects = []
         project_status = "requires_token" if not self.token else "unavailable"
-        projects_partial = False
+        projects_partial = not bool(self.token)
+        project_errors = set()
         if self.token:
             # Fetch every page of linked Projects and their items up to explicit
             # safety bounds. A missing cursor or denied later page is not complete.
@@ -358,7 +380,8 @@ class GitHubReader:
                     gql = self._request("POST", "graphql", data={"query": PROJECTS_QUERY,
                         "variables": {"owner": repo.split("/")[0], "name": repo.split("/")[1], "cursor": cursor}}, optional=True)
                     if not gql or gql.get("errors"):
-                        projects_partial = bool(projects)
+                        projects_partial = True
+                        project_errors.add(self.last_graphql_error or 'repository_projects_unavailable')
                         break
                     connection = gql["data"]["repository"]["projectsV2"]
                     for p in (connection.get("nodes") or [])[:MAX_PROJECTS-len(projects)]:
@@ -391,6 +414,7 @@ class GitHubReader:
                                 "variables":{"id":p.get("id"),"cursor":item_cursor}}, optional=True)
                             if not more or more.get("errors") or not (more.get("data") or {}).get("node"):
                                 partial = True
+                                project_errors.add(self.last_graphql_error or 'project_items_unavailable')
                                 break
                             conn = more["data"]["node"].get("items") or {}
                         projects.append({"id":p.get("id"),"number":p.get("number"),
@@ -407,7 +431,8 @@ class GitHubReader:
                     cursor = new_cursor
             except (KeyError, TypeError, AttributeError):
                 project_status = "unavailable"
-                projects_partial = bool(projects)
+                projects_partial = True
+                project_errors.add('invalid_response')
 
         # Include project memberships even if the repository itself has no
         # linked Project. Only target-repository Issues enter the snapshot.
@@ -422,6 +447,7 @@ class GitHubReader:
                 nodes=((result or {}).get("data") or {}).get("nodes")
                 if not isinstance(nodes,list) or (result or {}).get("errors"):
                     membership_ok=False
+                    project_errors.add(self.last_graphql_error or 'issue_memberships_unavailable')
                     break
                 seen=set()
                 for node in nodes:
@@ -529,6 +555,7 @@ class GitHubReader:
                         "tree": bool((tree_data or {}).get("truncated")) or len(paths) > MAX_TREE},
             "issues": issues, "pull_requests": pulls,
             "projects_v2": projects, "projects_v2_status": project_status,
+            "projects_v2_errors": sorted(project_errors),
             "workflow_runs": workflow_runs, "actions_status": "ok" if isinstance(workflow_data, dict) else "unavailable",
             "commits": commits,
             "source_tree": paths[:MAX_TREE], "documentation_paths": docs,

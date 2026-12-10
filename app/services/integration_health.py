@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 from . import fresh_chat_host
-from .github_connector import validate_repository, GitHubSyncError
+from .github_connector import validate_repository, GitHubSyncError, graphql_error_code
 from .github_snapshot_codec import decode_snapshot
 from ..config import settings
 
@@ -102,13 +102,37 @@ def github_probe(name,link):
             response=client.get("https://api.github.com/repos/"+repo+"/issues",headers=headers,params={"per_page":1})
             if response.status_code!=200:
                 return "failed","GitHub odmítl čtení Issues (HTTP "+str(response.status_code)+")."
-            if not isinstance(response.json(),list):
+            issues=response.json()
+            if not isinstance(issues,list):
                 return "failed","GitHub nevrátil platný seznam Issues."
             scopes={s.strip() for s in response.headers.get("X-OAuth-Scopes","").split(",") if s.strip()}
             snap=decode_snapshot(link.snapshot_json)
             board=next((b for b in snap.get("projects_v2",[]) if b.get("id")),None) if str(snap.get("repository","")).casefold()==repo.casefold() else None
             if not board:
-                return "partial","Issues dostupné; konkrétní GitHub Project zatím není v místním snímku. Synchronizuj projekt."
+                if scopes and not ({"project","read:project"} & scopes):
+                    return "failed","Classic token nemá read:project / project. Čtení Issues nestačí."
+                owner,repo_name=repo.split("/",1)
+                query="query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:1){nodes{id}}}}"
+                gql=client.post("https://api.github.com/graphql",headers=headers,json={"query":query,"variables":{"owner":owner,"name":repo_name}})
+                if gql.status_code!=200:
+                    return "failed","GitHub Projects GraphQL: HTTP "+str(gql.status_code)+"."
+                data=gql.json()
+                if not isinstance(data,dict) or data.get("errors"):
+                    return "failed","GitHub Projects GraphQL: "+graphql_error_code(data)+"."
+                nodes=((((data.get("data") or {}).get("repository") or {}).get("projectsV2") or {}).get("nodes") or [])
+                if not nodes:
+                    sample=next((i for i in issues if isinstance(i,dict) and i.get("node_id") and "pull_request" not in i),None)
+                    if sample:
+                        q="query($id:ID!){node(id:$id){... on Issue{projectItems(first:1,includeArchived:false){nodes{project{id}}}}}}"
+                        m=client.post("https://api.github.com/graphql",headers=headers,json={"query":q,"variables":{"id":sample["node_id"]}})
+                        if m.status_code!=200:return "failed","GitHub Issue membership: HTTP "+str(m.status_code)+"."
+                        data=m.json()
+                        if not isinstance(data,dict) or data.get("errors"):return "failed","GitHub Issue membership: "+graphql_error_code(data)+"."
+                        items=((((data.get("data") or {}).get("node") or {}).get("projectItems") or {}).get("nodes") or [])
+                        nodes=[i["project"] for i in items if isinstance(i,dict) and i.get("project")]
+                board=next((n for n in nodes if isinstance(n,dict) and n.get("id")),None)
+                if not board:
+                    return "partial","Issues a dotaz Projects dostupné; žádný board v ověřeném vzorku. Ověř vazbu repozitáře a Issues na GitHub Project."
             q="query($id:ID!){node(id:$id){... on ProjectV2{id title}}}"
             gql=client.post("https://api.github.com/graphql",headers=headers,json={"query":q,"variables":{"id":board["id"]}})
             if gql.status_code!=200:
