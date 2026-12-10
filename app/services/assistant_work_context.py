@@ -20,7 +20,7 @@ from .github_schedule_publisher import latest_sync_status
 SCREENS = {
     "chat": "Chat", "development": "Pipeline projektu", "tasks": "Úkoly",
     "docs": "Zadání a dokumentace", "github": "GitHub",
-    "website": "Můj WordPress", "testing": "Testování",
+    "website": "Můj WordPress", "testing": "Testování", "staging": "Testovací prostředí",
     "releases": "Release", "outputs": "Výstupy", "history": "Historie",
     "files": "Soubory", "components": "Komponenty",
     "manage": "Správa projektu", "settings": "Nastavení projektu",
