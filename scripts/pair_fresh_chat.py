@@ -5,7 +5,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import settings
-from app.services.fresh_chat_host import configured, post_chat, TOKEN
+from app.services.fresh_chat_host import configured, pair_application, TOKEN, ChatHostError, PAIR_ERRORS
+from app.database import SessionLocal
 
 def main():
     if not configured(pairing=True):
@@ -16,8 +17,11 @@ def main():
         print("Neplatný párovací kód.", file=sys.stderr)
         return 1
     try:
-        post_chat("/v1/embed/pair", dict(app_code=settings.fresh_chat_app_code,
-            origin=settings.app_url, pair_code=code))
+        with SessionLocal() as db:
+            pair_application(db,code)
+    except ChatHostError as exc:
+        print(PAIR_ERRORS.get(exc.code,"Fresh Chat párování nepotvrdil."),file=sys.stderr)
+        return 1
     except Exception:
         print("Fresh Chat párování nepotvrdil.", file=sys.stderr)
         return 1
