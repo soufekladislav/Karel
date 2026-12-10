@@ -1,8 +1,12 @@
 <div class="content-view fresh-clean karel-dev-workspace">
-  <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Testování a release','releases':'Testování a release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
+  <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Release','releases':'Release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
   {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{% endif %}</header>
-  {% if not gh_workspace.available %}<div class="fresh-summary"><strong>GitHub data zatím nejsou načtena.</strong><a href="/projects/{{ project.id }}/github" class="btn secondary small">Připojit / načíst</a></div>
-  {% else %}<div class="dev-source"><span>GitHub · {{ gh_workspace.fetched_at or 'čas snímku neuveden' }}{% if gh_workspace.error %} · poslední synchronizace selhala{% endif %}{% if gh_workspace.partial %} · neúplný seznam{% endif %}</span><a href="/projects/{{ project.id }}/github">Obnovit data →</a></div>{% endif %}
+  <div class="dev-source" id="dev-sync-context" data-project="{{ project.id }}" data-refresh="{{ '1' if github_can_refresh and gh_workspace.linked else '0' }}" data-empty="{{ '0' if gh_workspace.available else '1' }}" data-auto="{{ '1' if view in ['development','tasks'] else '0' }}">
+    <span>{% if gh_workspace.available %}GitHub · poslední synchronizace <time datetime="{{ gh_workspace.fetched_at or '' }}">{{ (gh_workspace.fetched_at or 'čas neuveden')[:16]|replace('T',' ') }}{% if gh_workspace.fetched_at %} UTC{% endif %}</time>{% if gh_workspace.error %} · chyba posledního pokusu{% endif %}{% if gh_workspace.partial %} · neúplná data{% endif %}{% else %}GitHub · zatím nenačteno{% endif %}</span>
+    {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
+  </div>
+  <p id="dev-board-message" role="status" aria-live="polite"></p>
+  <script src="/static/karel-kanban.js?v=2" defer></script>
   {% if view == 'development' %}
     <div class="dev-kpis">
       <a href="/projects/{{ project.id }}?view=tasks"><small>Otevřené úkoly</small><strong>{{ gh_workspace.open_count if gh_workspace.available else '—' }}</strong></a>
@@ -74,10 +78,9 @@
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
     <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>
-      {% if github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">Synchronizovat GitHub</button>{% endif %}</div>
+</div>
     {% if not github_can_move %}<p class="dev-source">Přesuny vyžadují povolený zápisový konektor GitHub Projects (správce účtu).</p>{% endif %}
     {% if gh_workspace.projects_status != 'ok' or not gh_workspace.boards %}<p class="dev-source">GitHub Projects v2 zatím není dostupný nebo není připojený k repozitáři. Stavy nelze potvrdit; otevřené Issues bez stavu jsou zobrazené vlevo. {% if gh_workspace.projects_errors %}<b>Diagnostika: {{ gh_workspace.projects_errors|join(", ") }}</b>{% endif %} <a href="/projects/{{ project.id }}/github">Detail připojení</a>.</p>{% endif %}
-    <p id="dev-board-message" role="status" aria-live="polite"></p>
     <div class="dev-kanban" id="dev-kanban" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
       {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ "Bez ověřeného stavu" if lane.key=="backlog" and not gh_workspace.board_available else lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
@@ -93,7 +96,6 @@
           </div></details>
         </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>
-    <script src="/static/karel-kanban.js?v=1" defer></script>
     {% endif %}
   {% else %}
     <div class="dev-kpis"><div><small>Produkce · nasazený build</small><strong>Neověřeno</strong></div><div><small>Staging · testovaný build</small><strong>Neověřeno</strong></div></div>
