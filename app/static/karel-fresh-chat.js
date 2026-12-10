@@ -10,6 +10,25 @@
   const known = new Set(["chat","development","tasks","docs","github","website","testing","releases",
     "outputs","history","files","components","manage","settings","library","portfolio","account","admin"]);
   let active = null;
+  const handle = drawer.querySelector(".karel-chat-resize");
+  let width = 520;
+  try { width = Number(localStorage.getItem("karel.chat.width")) || 520; } catch {}
+  function fit() {
+    const mobile = window.matchMedia("(max-width: 767px)").matches;
+    drawer.style.width = mobile ? "100%" : Math.min(Math.max(360, width), 1000, innerWidth - 24) + "px";
+  }
+  function save() { try { localStorage.setItem("karel.chat.width", String(width)); } catch {} }
+  handle.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    handle.setPointerCapture(e.pointerId);
+    const start = e.clientX, original = drawer.getBoundingClientRect().width;
+    const move = ev => { width = Math.min(1000, Math.max(360, original + start - ev.clientX)); fit(); };
+    const stop = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", stop); handle.removeEventListener("pointercancel", stop); save(); };
+    handle.addEventListener("pointermove", move); handle.addEventListener("pointerup", stop); handle.addEventListener("pointercancel", stop);
+  });
+  handle.addEventListener("keydown", e => { if (!["ArrowLeft","ArrowRight"].includes(e.key)) return; e.preventDefault(); width = Math.min(1000,Math.max(360,width+(e.key==="ArrowLeft"?40:-40))); fit(); save(); });
+  handle.addEventListener("dblclick", () => { width=520; fit(); save(); });
+  window.addEventListener("resize", fit); fit();
   function unmount() {
     if (active) active.destroy();
     active = null;
