@@ -921,3 +921,5 @@ html,body{font-family:Poppins,Arial,sans-serif;font-size:14px;line-height:1.6}
 @media(max-width:767px){
   #karel-fresh-chat-drawer{position:fixed;inset:0 auto auto 0;width:100vw;height:100dvh;max-height:100dvh;min-height:0;border-radius:0}
 }
+
+.dev-issue[draggable=true]{cursor:grab}.dev-issue[draggable=true]:active{cursor:grabbing}.dev-issue summary{cursor:pointer;list-style:none;display:flex;flex-direction:column;gap:6px}.dev-issue summary:after{content:"Rozbalit detail";color:#607125;font-size:.73rem}.dev-issue details[open] summary:after{content:"Sbalit detail"}.dev-issue-detail{border-top:1px solid #dce3d6;margin-top:8px;padding-top:8px;overflow-wrap:anywhere}.dev-issue-detail p{font-size:.77rem;line-height:1.55}.dev-issue-detail select{max-width:100%;width:100%;margin-bottom:8px}.dev-lane.dev-drop{outline:2px solid #9ec415;outline-offset:-2px}.dev-kanban[aria-busy=true]{opacity:.75}.dev-board-toolbar select{max-width:100%}#dev-board-message{font-size:.82rem}
