@@ -45,6 +45,8 @@ def main():
                 last_synced_at=datetime.utcnow(),snapshot_json=json.dumps({
                     "repository":"demo/Karel","description":"Testovací repozitář",
                     "source_commit_sha":"a"*40,"fetched_at":"2026-01-01T10:00:00Z",
+                    "counts":{"open_issues":20,"issues_loaded":20,"prs_loaded":0,"projects_loaded":0,"workflow_runs":0},
+                    "pull_requests":[],"projects_v2":[],"workflow_runs":[],"milestones":[],"releases":[],
                     "issues":[{"number":n,"title":"Testovací úkol "+str(n),"state":"open",
                     "body_excerpt":"Podrobnosti testu"} for n in range(1,21)],
                     "documentation_excerpts":[{"path":"README.md","excerpt":"# Technický popis\n\n"+("Dlouhý dokument pro test scrollování.\n\n"*70)}],
