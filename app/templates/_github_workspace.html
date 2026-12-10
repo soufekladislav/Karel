@@ -9,6 +9,8 @@
       <a href="/projects/{{ project.id }}?view=tasks"><small>K testování</small><strong>{{ gh_workspace.testing_count if gh_workspace.available else '—' }}</strong></a>
       <a href="/projects/{{ project.id }}/github"><small>Otevřené PR</small><strong>{{ gh_workspace.open_prs if gh_workspace.available else '—' }}</strong></a>
       <a href="/projects/{{ project.id }}?view=testing"><small>Produkční verze</small><strong>Neověřeno</strong></a>
+      <a href="/projects/{{ project.id }}?view=testing"><small>Staging</small><strong>Neověřeno</strong></a>
+      <a href="/projects/{{ project.id }}?view=testing"><small>Poslední GitHub vydání</small><strong>{{ gh_workspace.releases[0].tag_name if gh_workspace.releases else "—" }}</strong></a>
     </div>
     <section class="dev-panel"><h3>Nejbližší release</h3>
       {% if gh_workspace.next_release %}{% set m=gh_workspace.next_release %}<p><b>{{ m.title }}</b> · {{ (m.due_on or '')[:10] or 'Termín nezadán' }}</p><p>{{ m.open_issues }} otevřených · {{ m.closed_issues }} uzavřených</p>
@@ -17,7 +19,7 @@
     </section>
     <section class="dev-panel"><h3>Oznámení</h3>{% if gh_workspace.error %}<p>GitHub synchronizace selhala.</p>{% endif %}
       {% for run in gh_workspace.failures %}<p>{{ run.name }} · neúspěšný CI běh · {{ run.created_at or '' }}</p>{% else %}<p>V načteném seznamu nejsou zaznamenané neúspěšné CI běhy.</p>{% endfor %}
-      {% if pending_schedule %}<p>Historický návrh harmonogramu čeká na rozhodnutí. <a href="/projects/{{ project.id }}?view=chat&chat_id={{ pending_schedule.chat_id }}">Otevřít archiv návrhů</a></p>{% endif %}
+      {% if has_legacy_pending %}<p>Dřívější návrhy čekají na rozhodnutí. <a href="/projects/{{ project.id }}?view=chat">Otevřít archiv návrhů</a></p>{% endif %}
     </section>
   {% elif view == 'docs' %}
     <section class="dev-panel"><h3>Obchodní cíl</h3><p class="preline">{{ project_spec.get('business_goal') or project_spec.get('purpose') or 'Zatím nezadáno.' }}</p>
