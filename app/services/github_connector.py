@@ -170,6 +170,31 @@ query($id:ID!, $cursor:String) {
 }
 """
 
+# An issue can belong to a user/organization Project that is not linked
+# directly from the repository. Discover those memberships from the Issue.
+ISSUE_PROJECTS_FIELDS = """
+  pageInfo { hasNextPage endCursor }
+  nodes { id project { id number title url }
+    status:fieldValueByName(name:"Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+    stav:fieldValueByName(name:"Stav") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
+  }
+"""
+ISSUE_PROJECTS_QUERY = """
+query($ids:[ID!]!) { nodes(ids:$ids) { ... on Issue {
+  id number title repository { nameWithOwner }
+  projectItems(first:20,includeArchived:false) {
+""" + ISSUE_PROJECTS_FIELDS + """
+  }
+} } }
+"""
+ISSUE_PROJECTS_MORE_QUERY = """
+query($id:ID!, $cursor:String) { node(id:$id) { ... on Issue {
+  projectItems(first:100,after:$cursor,includeArchived:false) {
+""" + ISSUE_PROJECTS_FIELDS + """
+  }
+} } }
+"""
+
 class GitHubReader:
     def __init__(self, token: str = "", client: httpx.Client | None = None):
         self.token = token or ""
@@ -383,6 +408,84 @@ class GitHubReader:
             except (KeyError, TypeError, AttributeError):
                 project_status = "unavailable"
                 projects_partial = bool(projects)
+
+        # Include project memberships even if the repository itself has no
+        # linked Project. Only target-repository Issues enter the snapshot.
+        if self.token:
+            boards={p["id"]:p for p in projects if p.get("id")}
+            ids=[i["node_id"] for i in issues if i.get("node_id")]
+            issue_map={i["node_id"]:i for i in issues if i.get("node_id")}
+            membership_ok=True
+            for offset in range(0,len(ids),40):
+                batch=ids[offset:offset+40]
+                result=self._request("POST","graphql",data={"query":ISSUE_PROJECTS_QUERY,"variables":{"ids":batch}},optional=True)
+                nodes=((result or {}).get("data") or {}).get("nodes")
+                if not isinstance(nodes,list) or (result or {}).get("errors"):
+                    membership_ok=False
+                    break
+                seen=set()
+                for node in nodes:
+                    if not node or node.get("id") not in batch or str((node.get("repository") or {}).get("nameWithOwner") or "").casefold()!=repo.casefold():
+                        membership_ok=False
+                        continue
+                    uid=node["id"]
+                    seen.add(uid)
+                    conn=node.get("projectItems")
+                    if not isinstance(conn,dict):
+                        membership_ok=False
+                        continue
+                    cursor=None
+                    for _page in range(20):
+                        for item in conn.get("nodes") or []:
+                            if not item or not item.get("id"):
+                                continue
+                            p=item.get("project") or {}
+                            pid=p.get("id")
+                            if not pid:
+                                membership_ok=False
+                                continue
+                            if pid not in boards:
+                                if len(boards)>=MAX_PROJECTS:
+                                    membership_ok=False
+                                    continue
+                                boards[pid]={"id":pid,"number":p.get("number"),"title":_short(p.get("title"),200),"url":p.get("url"),"items":[],"partial":False}
+                            board=boards[pid]
+                            if any(x.get("id")==item["id"] for x in board["items"]):
+                                continue
+                            if len(board["items"])>=MAX_PROJECT_ITEMS:
+                                board["partial"]=True
+                                membership_ok=False
+                                continue
+                            fields={}
+                            for key,name in (("status","Status"),("stav","Stav")):
+                                if (item.get(key) or {}).get("name"):
+                                    fields[name]=item[key]["name"]
+                            board["items"].append({"id":item["id"],"number":issue_map[uid]["number"],"title":issue_map[uid]["title"],"repository":repo,"fields":fields})
+                        page=conn.get("pageInfo") or {}
+                        if not page.get("hasNextPage"):
+                            break
+                        nxt=page.get("endCursor")
+                        if not nxt or nxt==cursor:
+                            membership_ok=False
+                            break
+                        cursor=nxt
+                        more=self._request("POST","graphql",data={"query":ISSUE_PROJECTS_MORE_QUERY,"variables":{"id":uid,"cursor":cursor}},optional=True)
+                        conn=(((more or {}).get("data") or {}).get("node") or {}).get("projectItems")
+                        if not isinstance(conn,dict) or (more or {}).get("errors"):
+                            membership_ok=False
+                            break
+                    else:
+                        membership_ok=False
+                if seen!=set(batch):
+                    membership_ok=False
+            projects=list(boards.values())
+            # A denied membership read must not masquerade as an empty board.
+            if membership_ok and ids:
+                project_status="ok"
+            if not membership_ok:
+                projects_partial=True
+            for board in projects:
+                board["items"]=[i for i in board["items"] if str(i.get("repository") or "").casefold()==repo.casefold()]
 
         def optional_pages(endpoint, state=None, limit=500):
             try:
