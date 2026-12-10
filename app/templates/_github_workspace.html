@@ -6,7 +6,7 @@
     {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
   </div>
   <p id="dev-board-message" role="status" aria-live="polite"></p>
-  <script src="/static/karel-kanban.js?v=2" defer></script>
+  <script src="/static/karel-kanban.js?v={{ app_version|default('unknown') }}" defer></script>
   {% if view == 'development' %}
     <div class="dev-kpis">
       <a href="/projects/{{ project.id }}?view=tasks"><small>Otevřené úkoly</small><strong>{{ gh_workspace.open_count if gh_workspace.available else '—' }}</strong></a>
@@ -52,7 +52,7 @@
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
-    <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css">
+    <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css?v={{ app_version|default('unknown') }}">
     <div class="library-search-row">
       <form class="fresh-search" data-fresh-search data-suggest-url="/projects/{{ project.id }}/github/issues/suggest" data-csrf="{{ issue_csrf|default('') }}" method="get" action="/projects/{{ project.id }}">
         <input type="hidden" name="view" value="tasks">
@@ -63,7 +63,7 @@
       </form>
       {% if issue_search %}<a href="/projects/{{ project.id }}?view=tasks">Zrušit filtr</a>{% endif %}
     </div>
-    <script defer src="/static/library/fresh-search-filter/v1/search-filter.js"></script>
+    <script defer src="/static/library/fresh-search-filter/v1/search-filter.js?v={{ app_version|default('unknown') }}"></script>
     {% if issue_search %}
     <section class="dev-panel">
       <h3>{{ issue_search.total }} {{ 'shod na GitHubu' if issue_search.source=='github' else 'shod v uloženém snímku' }}</h3>
