@@ -1864,6 +1864,38 @@ def github_issue_editor_context(request,db,project_id,number):
     if type(number) is not int or number<=0:raise HTTPException(400)
     return u,p,link
 
+@app.get('/projects/{project_id}/github/detail',response_class=HTMLResponse)
+def github_live_detail(request:Request,project_id:int,number:int|None=None,path:str='',db:Session=Depends(get_db)):
+    from .services import github_issue_editor as issue_editor,github_project_editor as doc_editor
+    from .services.github_connector import _scrub_document
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not link:raise HTTPException(404)
+    repo=link.repository_full_name
+    private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
+    allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
+    try:
+        with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
+            if number is not None and not path:
+                row=issue_editor.load(reader,repo,number,allowed)
+                title="#"+str(number)+" "+row["title"]
+                content=_scrub_document(row.get("body") or "")
+                source_url="https://github.com/"+repo+"/issues/"+str(number)
+                view="tasks"
+            elif path and number is None and path in {d["path"] for d in github_workspace(link)["docs"]}:
+                row=doc_editor.load(reader,repo,allowed,path)
+                title=path
+                content=row["body"]
+                source_url="https://github.com/"+repo+"/blob/"+quote(row["head"],safe="")+"/"+quote(path,safe="/")
+                view="docs"
+            else:raise HTTPException(404)
+    except GitHubSyncError as exc:
+        return RedirectResponse(f'/projects/{p.id}?view='+('docs' if path else 'tasks')+'&error='+quote(str(exc)[:300]),303)
+    response=templates.TemplateResponse('github_live_detail.html',ctx(request,u,project=p,view=view,project_mode='github',title=title,content=content,source_url=source_url))
+    response.headers["Cache-Control"]="private, no-store"
+    return response
+
 def github_document_write_allowed(user,project,link):
     if not (is_superadmin(user) and project.status!='archived' and link and
             settings.github_content_write_enabled and settings.github_content_write_token):
@@ -1961,6 +1993,9 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
                     snapshot['issues'][idx]=editor._issue(result)
                     if snapshot.get("overview_only"):
                         snapshot["issues"][idx].pop("body_excerpt",None)
+                        delta=int(result.get("state")=="open")-int(row.get("state")=="open")
+                        counts=snapshot.setdefault("counts",{})
+                        counts["open_issues"]=max(0,counts.get("open_issues",0)+delta)
                     break
             link.snapshot_json=encode_snapshot(snapshot)
         link.last_synced_at=None
@@ -2054,8 +2089,8 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
             snap=reader.snapshot(repo,allowed)
         if snap.get("private") and not private_mode:
             raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
-        upsert_snapshot(db,p.id,u.id,snap)
-        return JSONResponse({"ok":True,"refreshed":True,"partial":any(snap.get("partial",{}).values())})
+        saved=upsert_snapshot(db,p.id,u.id,snap)
+        return JSONResponse({"ok":True,"refreshed":True,"partial":any(decode_snapshot(saved.snapshot_json).get("partial",{}).values())})
     except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
         db.rollback()
         link.last_error=str(exc)[:350]
