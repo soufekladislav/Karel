@@ -313,7 +313,7 @@ class GitHubReader:
                 break
         return output[:limit]
 
-    def snapshot(self, repository: str, allowed_owners: str) -> dict:
+    def snapshot(self, repository: str, allowed_owners: str, *, overview_mode=False) -> dict:
         repo = validate_repository(repository, allowed_owners)
         path = "/repos/" + quote(repo, safe="/")
         info = self._request("GET", path)
@@ -329,16 +329,28 @@ class GitHubReader:
             # No verified HEAD: keep the branch-based inventory, but do not
             # pretend documentation excerpts are tied to a known commit.
             source_sha = ""
-        issues_all = self.pages(path + "/issues", state="all", limit=MAX_ISSUES)
-        issues = [_issue(i) for i in issues_all if "pull_request" not in i]
-        pulls = [_pull(i) for i in self.pages(path + "/pulls", state="all", limit=MAX_PRS)]
-        commits_raw = self.pages(path + "/commits", limit=20)
+        if overview_mode:
+            open_rows=self.pages(path+"/issues",state="open",limit=MAX_ISSUES)
+            # A bounded recent-history sample is intentional, not incomplete active data.
+            recent=self._request("GET",path+"/issues",params={"state":"closed","sort":"updated","direction":"desc","per_page":50},optional=True)
+            recent=recent if isinstance(recent,list) else []
+            issues_all=open_rows
+            issues=[_issue(i) for i in open_rows if "pull_request" not in i and i.get("state")=="open"]
+            issues.extend(_issue(i) for i in recent if "pull_request" not in i and i.get("state")=="closed")
+            for row in issues:row.pop("body_excerpt",None)
+            pulls=[_pull(i) for i in self.pages(path+"/pulls",state="open",limit=MAX_PRS) if i.get("state")=="open"]
+            for row in pulls:row.pop("body_excerpt",None)
+        else:
+            issues_all = self.pages(path + "/issues", state="all", limit=MAX_ISSUES)
+            issues = [_issue(i) for i in issues_all if "pull_request" not in i]
+            pulls = [_pull(i) for i in self.pages(path + "/pulls", state="all", limit=MAX_PRS)]
+        commits_raw = self.pages(path + "/commits", limit=5 if overview_mode else 20)
         commits = [{"sha": str(i.get("sha") or "")[:40],
                     "message": _short(((i.get("commit") or {}).get("message") or "").split("\n")[0], 180),
                     "url": i.get("html_url"),
                     "date": (((i.get("commit") or {}).get("committer") or {}).get("date"))}
                    for i in commits_raw]
-        tree_data = self._request("GET", path + "/git/trees/" + branch_ref,
+        tree_data = self._request("GET", path + "/git/trees/" + (source_sha or branch_ref),
                                   params={"recursive": "1"}, optional=True)
         tree = (tree_data or {}).get("tree") or []
         paths = [i.get("path") for i in tree if i.get("type") == "blob" and i.get("path")]
@@ -346,11 +358,16 @@ class GitHubReader:
         selected_docs = choose_project_docs(docs) if source_sha else []
         document_excerpts = []
         for doc_path in selected_docs:
-            result = self._document(repo, source_sha, doc_path)
-            if result:
-                document_excerpts.append(result)
+            if overview_mode:
+                blob=next((x.get("sha") for x in tree if x.get("path")==doc_path),None)
+                document_excerpts.append({"path":doc_path,"sha":blob,"url":"https://github.com/"+repo+"/blob/"+source_sha+"/"+quote(doc_path,safe="/"),"excerpt":"","excerpt_truncated":True})
+            else:
+                result = self._document(repo, source_sha, doc_path)
+                if result:
+                    document_excerpts.append(result)
         docs_status = (
             "not_verified" if not source_sha else
+            "references_only" if overview_mode and selected_docs else
             "none_found" if not selected_docs else
             "complete_selection" if len(document_excerpts) == len(selected_docs) else
             "partial_selection" if document_excerpts else "unavailable"
@@ -562,7 +579,8 @@ class GitHubReader:
             "documentation_excerpts": document_excerpts,
             "documentation_status": docs_status,
             "documentation_requested": selected_docs,
-            "documentation_scope": "selected_markdown_files_only",
+            "documentation_scope": "references_only" if overview_mode else "selected_markdown_files_only",
+            "overview_source":bool(overview_mode),
         }
 
 def prompt_summary(snapshot: dict, max_items: int = 8) -> str:
