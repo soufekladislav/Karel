@@ -276,7 +276,8 @@ def ctx(request, user=None, **extra):
             'fresh_chat_pilot': fresh_chat_host.enabled(user),
             'fresh_chat_activation_error': fresh_chat_host.activation_error(user),
             'fresh_chat_admin': bool(user and is_superadmin(user)),
-            'fresh_chat_app_code': settings.fresh_chat_app_code, 'app_version':APP_VERSION, **extra}
+            'fresh_chat_app_code': settings.fresh_chat_app_code, 'app_version':APP_VERSION,
+            'feedback_csrf':session.setdefault('feedback_csrf',secrets.token_urlsafe(32)) if user and session is not None else '', **extra}
 
 
 def require_user(request: Request, db: Session):
