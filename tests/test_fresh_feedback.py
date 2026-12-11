@@ -40,9 +40,9 @@ class FeedbackTests(unittest.TestCase):
             self.assertFalse(feedback.authorized('ema',{'Authorization':'Bearer '+'a'*40}))
             self.assertFalse(feedback.authorized('unknown',{'Authorization':'Bearer '+'a'*40}))
             self.assertFalse(feedback.authorized('fresh-chat',{}))
-    def test_catalogue_contains_six_with_assets(self):
+    def test_catalogue_contains_seven_with_assets(self):
         items=library_catalog.search_components('')
-        self.assertEqual(len(items),6)
+        self.assertEqual(len(items),7)
         root=Path(__file__).resolve().parents[1]/'app'
         for item in items:
             self.assertTrue((root/item['spec'].lstrip('/')).is_file())
