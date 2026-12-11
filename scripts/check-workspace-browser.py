@@ -122,11 +122,11 @@ def main():
                             errors.append(f"{w} {label}: {exc}")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
-                    page.locator("#karel-fresh-chat-launcher").click()
-                    assert page.locator(".karel-chat-notice").is_visible()
-                    assert "vypnutý" in page.locator(".karel-chat-notice").inner_text()
-                    page.locator("#karel-fresh-chat-close").click()
-                    assert not page.locator("#karel-fresh-chat-drawer").is_visible()
+                    page.locator("#fresh-widget-chat-launcher").click()
+                    assert page.locator(".fw-chat-notice").is_visible()
+                    assert "vypnutý" in page.locator(".fw-chat-notice").inner_text()
+                    page.locator("#fresh-widget-chat-close").click()
+                    assert not page.locator("#fresh-widget-chat-drawer").is_visible()
                     if w==375:
                         page.locator("#karel-menu-toggle").click()
                         assert page.locator("#karel-navigation").is_visible()
