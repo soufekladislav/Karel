@@ -104,6 +104,8 @@ def main():
                             assert metrics["scrollWidth"]<=metrics["width"]+2, "Horizontal overflow "+str(metrics)
                             assert all(v=="visible" for _,v in metrics["content"]), "Nested scroll "+str(metrics)
                             assert not page_errors, "Browser JS error "+str(page_errors)
+                            assert page.locator("[data-fw-chat]").count()==1,"Duplicate/missing shared chat"
+                            assert page.locator("[data-fw-feedback]").count()==1,"Duplicate/missing global feedback"
                             if label=="github-docs":
                                 page.locator(".dev-panel details").last.locator("summary").click()
                                 page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
@@ -122,11 +124,25 @@ def main():
                             errors.append(f"{w} {label}: {exc}")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
-                    page.locator("#karel-fresh-chat-launcher").click()
-                    assert page.locator(".karel-chat-notice").is_visible()
-                    assert "vypnutý" in page.locator(".karel-chat-notice").inner_text()
-                    page.locator("#karel-fresh-chat-close").click()
-                    assert not page.locator("#karel-fresh-chat-drawer").is_visible()
+                    page.locator("#fresh-widget-chat-launcher").click()
+                    assert page.locator(".fw-chat-notice").is_visible()
+                    assert "vypnutý" in page.locator(".fw-chat-notice").inner_text()
+                    assert page.locator(".fw-chat-backdrop").is_visible()
+                    panel=page.locator("#fresh-widget-chat-drawer")
+                    if w==1440:
+                        before=panel.bounding_box()["width"]
+                        page.locator(".fw-chat-resize").press("ArrowLeft")
+                        assert panel.bounding_box()["width"]>before,"Resize did not change panel width"
+                        page.locator(".fw-chat-resize").press("Enter")
+                    else:
+                        assert panel.bounding_box()["width"]>=w-2,"Mobile chat is not full width"
+                    page.locator("#fresh-widget-chat-close").click()
+                    assert not page.locator("#fresh-widget-chat-drawer").is_visible()
+                    page.locator(".fw-feedback-tab").click()
+                    assert page.locator(".fw-feedback dialog").is_visible()
+                    page.locator(".fw-feedback textarea").fill("Testovací podnět")
+                    page.locator(".fw-feedback-head button").click()
+                    assert not page.locator(".fw-feedback dialog").is_visible()
                     if w==375:
                         page.locator("#karel-menu-toggle").click()
                         assert page.locator("#karel-navigation").is_visible()

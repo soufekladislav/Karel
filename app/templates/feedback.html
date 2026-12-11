@@ -3,15 +3,7 @@
 <section class="container">
 <h1>Zpětná vazba</h1>
 <p class="muted">{% if admin %}Centrální evidence všech aplikací. Stav se mění pouze u Karla.{% else %}Tvoje podněty v Karlovi.{% endif %}</p>
-<div class="fresh-feedback" data-fresh-feedback data-csrf="{{ feedback_csrf }}">
-<button type="button" class="btn" data-feedback-open>+ Zpětná vazba</button>
-<dialog><form action="/feedback/submit" method="post"><div class="fresh-feedback-title"><strong>Zpětná vazba</strong><button type="button" data-feedback-close aria-label="Zavřít">×</button></div>
-<label>Typ<select name="category"><option value="bug">Chyba</option><option value="idea">Nápad</option><option value="other">Ostatní</option></select></label>
-<label>Poznámka<textarea name="message" minlength="5" maxlength="3000" required></textarea></label>
-<button type="submit" class="btn">Odeslat</button><p role="status" aria-live="polite"></p></form></dialog>
-</div>
-<link rel="stylesheet" href="/static/library/fresh-feedback/v1/feedback.css">
-<script defer src="/static/library/fresh-feedback/v1/feedback.js"></script>
+<button type="button" class="btn" data-fw-feedback-open>+ Zpětná vazba</button>
 <form method="get" action="/feedback" class="card" style="margin-top:12px">
 {% if admin %}<label>Aplikace<select name="app_code"><option value="">Všechny aplikace</option>{% for code in apps %}<option value="{{ code }}" {% if code==selected_app %}selected{% endif %}>{{ code }}</option>{% endfor %}</select></label>{% endif %}
 <label>Stav<select name="status"><option value="">Všechny</option><option value="new" {% if selected_status=='new' %}selected{% endif %}>Nové</option><option value="resolved" {% if selected_status=='resolved' %}selected{% endif %}>Vyřešené</option></select></label>

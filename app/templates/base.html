@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="/static/workspace.css?v={{ app_version|default('unknown') }}">
   <script defer src="/static/library/fresh-form/v1/form.js?v={{ app_version|default('unknown') }}"></script>
   <link rel="stylesheet" href="/static/library/fresh-form/v1/form.css?v={{ app_version|default('unknown') }}">
+  <link rel="stylesheet" href="/static/library/fresh-widgets/v1/widgets.css?v=1.0.0">
+  <script defer src="/static/library/fresh-widgets/v1/widgets.js?v=1.0.0"></script>
 </head>
 <body>
 
@@ -23,7 +25,7 @@
 <aside id="karel-navigation" class="global-sidebar project-sidebar karel-navigation" aria-label="Hlavní navigace">{% include '_sidebar.html' %}</aside>
 {% endif %}
 <main class="page {% block pageclass %}{% endblock %} {% if user %}with-global-sidebar{% endif %}">{% block content %}{% endblock %}</main>
-{% if user %}{% include '_fresh_chat_drawer.html' %}{% endif %}
+{% if user %}{% include '_fresh_chat_drawer.html' %}{% if feedback_csrf|default('') %}<div data-fw-feedback data-submit-url="/feedback/submit" data-csrf="{{ feedback_csrf }}"></div>{% endif %}{% endif %}
 <script>
 (() => {
   const button=document.getElementById('karel-menu-toggle'), nav=document.getElementById('karel-navigation'), backdrop=document.getElementById('karel-menu-backdrop');
@@ -39,7 +41,7 @@
   window.matchMedia('(min-width:761px)').addEventListener('change',e=>{if(e.matches)setOpen(false,false);});
 })();
 function toggle(id){const e=document.getElementById(id); if(e) e.classList.toggle('open')}
-function fillPrompt(text){document.getElementById('karel-fresh-chat-launcher')?.click();}
+function fillPrompt(text){document.getElementById('fresh-widget-chat-launcher')?.click();}
 function openEdit(id){const e=document.getElementById(id); if(e) e.classList.toggle('open')}
 </script>
 </body>

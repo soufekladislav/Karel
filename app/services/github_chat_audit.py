@@ -100,7 +100,7 @@ def report(snapshot: dict, freshness: str) -> str:
     if desc:
         lines.append("\n**Popis repozitáře:** " + desc[:400])
     docs = snapshot.get("documentation_excerpts") or []
-    if docs:
+    if any(d.get("excerpt") for d in docs):
         lines.append("\n**Doložené informace z projektové dokumentace:**")
         for doc in docs[:3]:
             text = str(doc.get("excerpt") or "").strip()
@@ -168,7 +168,7 @@ def audit_for_chat(db, project: Project, user: User, *,
     link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
     cached = decode_snapshot(link.snapshot_json) if link else {}
     if (link and link.repository_full_name.casefold() == repo.casefold()
-            and link.last_synced_at and cached.get("documentation_status")
+            and link.last_synced_at and cached.get("documentation_status") and not cached.get("overview_only")
             and datetime.utcnow() - link.last_synced_at < timedelta(minutes=5)):
         return report(cached, "ověřený uložený snímek do 5 minut"), "cached"
 

@@ -36,6 +36,17 @@ BUILTIN_COMPONENTS = (
         "assets":(),
     },
     {
+        "id":"fresh-widgets","title":"Fresh Widgets – Chat a zpětná vazba","version":"1.0.0",
+        "category":"UI / sdílené komponenty",
+        "status":"jedna referenční implementace · Karel a Ema · provozní přejímka čeká",
+        "description":"Sdílený plovoucí Fresh Chat s celo-výškovým drawerem, dynamickou šířkou a mobilním režimem; jednotný dialog zpětné vazby na všech přihlášených stránkách.",
+        "tags":("chat","feedback","zpětná vazba","drawer","komponenta","Ema","Karel","UX"),
+        "source":"https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-widgets/v1",
+        "source_label":"Karel · kanonický balíček Fresh Widgets",
+        "spec":"/static/library/fresh-widgets/v1/README.md",
+        "assets":({"label":"JavaScript","url":"/static/library/fresh-widgets/v1/widgets.js"},{"label":"CSS","url":"/static/library/fresh-widgets/v1/widgets.css"}),
+    },
+    {
         "id":"fresh-chat-host","title":"Fresh Chat – připojení aplikace","version":"1.0.0",
         "category":"Standard / integrace",
         "status":"standard schválen · Ema a Karel · provozní přejímka dle aplikace",

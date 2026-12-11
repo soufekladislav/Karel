@@ -136,6 +136,16 @@ def scan_code(db, project: Project, user: User, *, reader_factory=GitHubReader):
     sha = str(snapshot.get("source_commit_sha") or "")
     if not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
         return "Chybí ověřené HEAD SHA; před čtením zdrojů obnov GitHub index.", "needs_sha"
+    if snapshot.get("overview_only"):
+        # Routine synchronization never stores a full code tree. Fetch the
+        # index at the exact source SHA only for an explicitly requested audit.
+        root="/repos/"+quote(repo,safe="/")+"/git/trees/"+quote(sha,safe="")
+        with reader_factory(token=_token(repo,user)) as reader:
+            tree=reader._request("GET",root,params={"recursive":"1"},optional=True)
+        if not isinstance(tree,dict) or not isinstance(tree.get("tree"),list):
+            return "Živý strom zdrojů není dostupný; audit nebyl dokončen.", "needs_index"
+        paths=[x["path"] for x in tree["tree"] if isinstance(x,dict) and x.get("type")=="blob" and isinstance(x.get("path"),str)]
+        snapshot=dict(snapshot,source_tree=paths,partial=dict(snapshot.get("partial",{}),tree=bool(tree.get("truncated"))))
     files = _source_paths(snapshot)
     if snapshot.get("partial", {}).get("tree"):
         return ("GitHub vrátil neúplný strom; úplné čtení ještě nemohu slíbit. "

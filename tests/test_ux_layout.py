@@ -146,12 +146,14 @@ class WorkspaceUxTests(unittest.TestCase):
     def test_context_chat_is_central_only(self):
         base=(ROOT/'app'/'templates'/'base.html').read_text(encoding='utf-8')
         drawer=(ROOT/'app'/'templates'/'_fresh_chat_drawer.html').read_text(encoding='utf-8')
-        script=(ROOT/'app'/'static'/'karel-fresh-chat.js').read_text(encoding='utf-8')
+        script=(ROOT/'app'/'static'/'library'/'fresh-widgets'/'v1'/'widgets.js').read_text(encoding='utf-8')
         self.assertIn("include '_fresh_chat_drawer.html'",base)
         self.assertNotIn("include '_assistant_drawer.html'",base)
         self.assertIn('fresh-chat-connector.js',drawer)
-        self.assertIn('grantUrl: "/fresh-chat/bootstrap"',script)
-        self.assertIn('karel-chat-resize',drawer)
+        self.assertIn('data-grant-url="/fresh-chat/bootstrap"',drawer)
+        self.assertIn('fw-chat-resize',script)
+        self.assertIn('data-fw-feedback',base)
+        self.assertIn('fresh-widgets/v1/widgets.js',base)
 
 if __name__ == '__main__':
     unittest.main()
