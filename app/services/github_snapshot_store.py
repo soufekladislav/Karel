@@ -1,6 +1,6 @@
 """Persistence for GitHub read-only snapshots. GitHub remains source of truth."""
 from datetime import datetime
-from .github_snapshot_codec import encode_snapshot,decode_snapshot
+from .github_snapshot_codec import encode_snapshot,decode_snapshot,GitHubSnapshotCodecError
 from .github_overview import overview
 
 from sqlalchemy import select
@@ -20,9 +20,17 @@ def upsert_snapshot(db, project_id: int, user_id: int, snapshot: dict) -> GitHub
         previous=decode_snapshot(link.snapshot_json)
         if previous.get("selected_board_id"):
             snapshot=dict(snapshot,selected_board_id=previous["selected_board_id"])
-    snapshot = overview(snapshot)
+    # Routine sync is always a lightweight index. Explicit source audits may
+    # retain bounded metadata/excerpts if they fit; fall back rather than fail.
+    if snapshot.get("overview_source") or snapshot.get("overview_only"):
+        snapshot=overview(snapshot)
+    try:
+        encoded=encode_snapshot(snapshot)
+    except GitHubSnapshotCodecError:
+        snapshot=overview(snapshot)
+        encoded=encode_snapshot(snapshot)
     link.repository_full_name = repo
-    link.snapshot_json = encode_snapshot(snapshot)
+    link.snapshot_json = encoded
     link.last_synced_at = datetime.utcnow()
     link.last_error = None
     link.updated_at = datetime.utcnow()
