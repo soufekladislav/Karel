@@ -1,0 +1,23 @@
+name: Public deployment evidence
+on:
+  pull_request:
+    paths:
+      - 'scripts/check-public-deployment.py'
+      - '.github/workflows/public-deployment-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-read:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Read public health and static assets (no credentials)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: python scripts/check-public-deployment.py "$BASE_SHA"

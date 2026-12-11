@@ -7,7 +7,7 @@
   const close = document.getElementById("karel-fresh-chat-close");
   const select = document.getElementById("karel-fresh-chat-project");
   const container = document.getElementById("karel-fresh-chat-container");
-  const known = new Set(["chat","development","tasks","docs","github","website","testing","releases",
+  const known = new Set(["chat","development","tasks","docs","github","website","testing","staging","releases",
     "outputs","history","files","components","manage","settings","library","portfolio","account","admin"]);
   let active = null;
   const handle = drawer.querySelector(".karel-chat-resize");
@@ -48,6 +48,10 @@
     billing_changed:"Provozní klíč AI Engine se změnil. Obnov párování.",
     context_size:"Pracovní kontext překročil povolenou velikost.",
     context_invalid:"Vybraný projekt nebo pracovní kontext není dostupný.",
+    session_schema_missing:"Chybí databázová tabulka nebo sloupce relací Fresh Chatu. Je nutná migrace po záloze.",
+    session_database_unavailable:"Nelze ověřit databázové schéma relací Fresh Chatu.",
+    engine_key_rejected:"AI Engine odmítl provozní klíč Karla.",
+    engine_unavailable:"AI Engine není dostupný.",
     session_prepare:"Karel nedokázal vytvořit místní relaci.",
     identity_failed:"Fresh Chat nedokázal vytvořit pracovní identitu.",
     remote_rejected:"Centrální Fresh Chat požadavek odmítl.",
@@ -69,7 +73,7 @@
     box.append(title,p);
     if(host.dataset.admin==="1"&&code!=="no_project"){
       const detail=document.createElement("p");detail.textContent="Diagnostika: "+(Object.hasOwn(explanations,code)?code:"host_rejected")+(Number.isInteger(status)&&status>=400&&status<=599?" · HTTP "+status:"");box.append(detail);
-      const link=document.createElement("a");link.className="btn small secondary";link.href="/admin#integrations";link.textContent="Ověřit připojení";box.append(link);
+      const link=document.createElement("a");link.className="btn small secondary";link.href="/admin?integration_checked=chat#integrations";link.textContent="Ověřit připojení";box.append(link);
     }
     if(code!=="no_project"){const retry=document.createElement("button");retry.type="button";retry.className="btn small secondary";retry.textContent="Zkusit znovu";retry.addEventListener("click",mount);box.append(retry);}
     container.replaceChildren(box);

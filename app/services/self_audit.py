@@ -54,11 +54,13 @@ def audit(db, version, now=None):
     counts={"linked":0,"incomplete":0,"errors":0,"stale":0,"missing":0}
     database="unavailable"
     schema="unverified"
+    chat_schema_error=None
     try:
         db.execute(text("SELECT 1"))
         database="verified"
         actual=set(inspect(db.connection()).get_table_names())
         schema="verified" if set(Base.metadata.tables)<=actual else "failed"
+        chat_schema_error=fresh_chat_host.session_schema_error(db)
         if schema=="failed":findings.add("schema_incomplete")
         for link in db.scalars(select(GitHubRepoLink).join(Project,Project.id==GitHubRepoLink.project_id)
                 .where(Project.status!="archived")):
@@ -96,6 +98,9 @@ def audit(db, version, now=None):
                 error_code="github_permission"
             else:
                 error_code="github_probe_failed"
+        if name=="chat" and chat_schema_error:
+            evidence=dict(evidence,state="failed",checked_at=now.isoformat())
+            error_code=chat_schema_error
         integr[name]={"state":evidence["state"],"checked_at":evidence["checked_at"],"error_code":error_code}
         if evidence["state"]!="verified":findings.add(name+"_not_verified")
     # Database and integration observations are not end-to-end feature tests.
@@ -123,27 +128,9 @@ def probe_own_project(db):
         if not (name=="github_write" and state=="partial" and
                 integration_health.status(name)["state"]=="verified"):
             integration_health.record(name,state,detail)
-    if not fresh_chat_host.enabled(user):
-        integration_health.record("chat","unverified","Fresh Chat není pro kontrolní účet povolen.")
-        return {"state":"checked"}
-    group=secrets.token_urlsafe(32)
-    try:
-        role="owner" if project.owner_id==user.id else "manager"
-        body=fresh_chat_host.new_session(db,user,project,role,group,"development",secrets.token_urlsafe(32))
-        result=fresh_chat_host.post_chat("/v1/embed/sessions",body)
-        grant=result.get("grant")
-        if not isinstance(grant,str) or not grant or len(grant)>512:raise ValueError()
-        integration_health.record("chat","verified","Pravidelná kontrola: Fresh Chat potvrdil projektovou relaci. Bez AI modelu.")
-    except fresh_chat_host.ChatHostError as exc:
-        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS.get(exc.code,"Fresh Chat relaci odmítl."))
-    except httpx.RequestError:
-        integration_health.record("chat","failed",fresh_chat_host.PAIR_ERRORS["network"])
-    except Exception:
-        db.rollback()
-        integration_health.record("chat","failed","Projektovou relaci se nepodařilo ověřit.")
-    finally:
-        try:fresh_chat_host.revoke(db,user.id,group)
-        except Exception:db.rollback()
+    role="owner" if project.owner_id==user.id else "manager"
+    state,detail=fresh_chat_host.probe_session(db,user,project,role)
+    integration_health.record("chat",state,detail)
     return {"state":"checked"}
 
 

@@ -81,6 +81,16 @@ def main() -> int:
                 ))
         result['after'] = inspect_schema(engine, Base.metadata)
         result['completed'] = bool(result['after']['ready'])
+    except ValueError as exc:
+        result['completed'] = False
+        result['error_class'] = 'ValueError'
+        # Only known local backup-validation messages may leave the script.
+        known={
+            'Záloha databáze chybí nebo je prázdná.':'backup_missing_or_empty',
+            'Záloha musí být vytvořena nejvýše před 24 hodinami.':'backup_stale',
+            'Záloha musí být mimo kořen aplikace a veřejný web.':'backup_location_invalid',
+        }
+        result['error_code']=known.get(str(exc),'migration_validation_failed')
     except Exception as exc:
         result['completed'] = False
         # Avoid leaking credentials, hostnames or SQL in driver exception text.

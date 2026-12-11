@@ -6,7 +6,7 @@
     {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
   </div>
   <p id="dev-board-message" role="status" aria-live="polite"></p>
-  <script src="/static/karel-kanban.js?v=2" defer></script>
+  <script src="/static/karel-kanban.js?v={{ app_version|default('unknown') }}" defer></script>
   {% if view == 'development' %}
     <div class="dev-kpis">
       <a href="/projects/{{ project.id }}?view=tasks"><small>Otevřené úkoly</small><strong>{{ gh_workspace.open_count if gh_workspace.available else '—' }}</strong></a>
@@ -41,18 +41,17 @@
     </section>
     </div>
   {% elif view == 'docs' %}
-    <section class="dev-panel"><h3>Obchodní cíl</h3><p class="preline">{{ project_spec.get('business_goal') or project_spec.get('purpose') or 'Zatím nezadáno.' }}</p>
-    {% if can_edit %}<details class="fresh-detail"><summary>Upravit cíl</summary><form method="post" action="/projects/{{ project.id }}/spec" class="form-grid">
-      {% for key in ['purpose','project_type','functional_goal','project_scope','project_deadline','project_plan'] %}<input type="hidden" name="{{ key }}" value="{{ project_spec.get(key,'') }}">{% endfor %}
-      <textarea name="business_goal" rows="4">{{ project_spec.get('business_goal','') }}</textarea><button class="btn primary small">Uložit</button></form></details>{% endif %}
-    </section>
-    <section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
-      {% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
-      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a><div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
+    <div class="fresh-card-grid"><section class="dev-panel"><h3>Projektové údaje · Karel</h3><p><b>{{ project.name }}</b></p><p>{{ project.description or 'Bez popisu' }}</p>{% if can_edit %}<details class="fresh-detail"><summary>Upravit název a popis</summary><form method="post" class="form-grid" action="/projects/{{ project.id }}/edit"><label>Název<input name="name" maxlength="255" value="{{ project.name }}" required></label><label>Popis<textarea name="description" rows="4" maxlength="2000">{{ project.description or '' }}</textarea></label><button class="btn primary">Uložit</button></form></details>{% endif %}<small>Lokální název a popis projektu; nepřejmenovává repozitář.</small></section>
+    {% for kind,label in [('business_goal','Obchodní cíl'),('purpose','Účel'),('functional_goal','Hlavní funkce / zadání'),('project_scope','Rozsah'),('project_deadline','Cílový termín'),('project_plan','Plán')] %}
+    <section class="dev-panel"><h3>{{ label }}</h3><p class="preline">{{ project_spec.get(kind) or 'Zatím nezadáno.' }}</p>{% if can_edit %}<details class="fresh-detail"><summary>Upravit</summary><form method="post" class="form-grid" action="/projects/{{ project.id }}/spec/field"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="previous" value="{{ project_spec.get(kind,'') }}"><label>{{ label }}<textarea name="value" maxlength="10000" rows="4">{{ project_spec.get(kind,'') }}</textarea></label><button class="btn primary small">Uložit</button></form></details>{% endif %}<small>Lokální projektový údaj Karla.</small></section>
+    {% endfor %}
+    </div><section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
+      {% if not github_can_edit_docs and can_edit %}<p class="muted">Pro editaci dokumentace je nutný výslovně povolený GitHub Contents + Pull requests konektor. Dokument lze otevřít přímo na GitHubu.</p>{% endif %}{% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
+      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a>{% if github_can_edit_docs %} <a class="btn secondary small" href="/projects/{{ project.id }}/github/document/edit?path={{ doc.path|urlencode }}">Upravit celý dokument</a>{% endif %}<div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
-    <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css">
+    <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css?v={{ app_version|default('unknown') }}">
     <div class="library-search-row">
       <form class="fresh-search" data-fresh-search data-suggest-url="/projects/{{ project.id }}/github/issues/suggest" data-csrf="{{ issue_csrf|default('') }}" method="get" action="/projects/{{ project.id }}">
         <input type="hidden" name="view" value="tasks">
@@ -63,7 +62,7 @@
       </form>
       {% if issue_search %}<a href="/projects/{{ project.id }}?view=tasks">Zrušit filtr</a>{% endif %}
     </div>
-    <script defer src="/static/library/fresh-search-filter/v1/search-filter.js"></script>
+    <script defer src="/static/library/fresh-search-filter/v1/search-filter.js?v={{ app_version|default('unknown') }}"></script>
     {% if issue_search %}
     <section class="dev-panel">
       <h3>{{ issue_search.total }} {{ 'shod na GitHubu' if issue_search.source=='github' else 'shod v uloženém snímku' }}</h3>
@@ -71,10 +70,11 @@
       {% if issue_search.fetched_at %}<small>Čas zdroje: {{ issue_search.fetched_at }}</small>{% endif %}
       {% if issue_search.error %}<p role="alert">{{ issue_search.error }}</p>{% endif %}
       {% if issue_search.partial %}<p>Výsledky mohou být neúplné. Zúž hledání nebo ověř přímo na GitHubu.</p>{% endif %}
-      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}{% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
+      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.assignees %}<p>Řešitelé: {{ i.assignees|join(", ") }}</p>{% endif %}{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}{% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
       <nav aria-label="Stránky výsledků">{% if issue_page>1 %}<a class="btn small" href="{{ issue_previous }}">Předchozí</a>{% endif %} Stránka {{ issue_page }} {% if issue_search.more %}<a class="btn small" href="{{ issue_next }}">Další</a>{% endif %}</nav>
     </section>
     {% else %}
+    {% if gh_workspace.boards and github_can_refresh %}<form method="post" class="dev-board-toolbar" action="/projects/{{ project.id }}/github/board/select"><label>GitHub Project<select name="board_id"><option value="">Automaticky (jednoznačné stavy)</option>{% for b in gh_workspace.boards if b.id %}<option value="{{ b.id }}" {% if b.id==gh_workspace.selected_board_id %}selected{% endif %}>{{ b.title or b.id }}</option>{% endfor %}{% if gh_workspace.selected_board_missing %}<option value="{{ gh_workspace.selected_board_id }}" selected disabled>Vybraný board není dostupný</option>{% endif %}</select></label><button class="btn secondary small">Použít board</button></form>{% endif %}
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
     <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>

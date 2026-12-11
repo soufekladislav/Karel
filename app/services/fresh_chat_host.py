@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, inspect
 
 from ..config import settings
 from ..models import FreshChatHostSession, GitHubRepoLink, Project, Task, User
@@ -80,6 +80,10 @@ PAIR_ERRORS = {
     "billing_changed": "Provozní klíč aplikace se změnil. Obnov párování s aktuálním klíčem AI Engine.",
     "context_size": "Pracovní kontext překročil povolenou velikost.",
     "context_invalid": "Vybraný projekt nebo pracovní kontext není pro tento účet dostupný.",
+    "session_schema_missing": "Chybí tabulka nebo sloupce fresh_chat_host_sessions. Po záloze proveď scripts/schema_migration.py.",
+    "session_database_unavailable": "Nelze ověřit databázové schéma relací Fresh Chatu.",
+    "engine_key_rejected": "AI Engine odmítl provozní API konektor Karla.",
+    "engine_unavailable": "AI Engine není dostupný pro ověření provozního konektoru.",
     "session_prepare": "Karel nedokázal vytvořit lokální relaci. Zkontroluj databázové schéma a serverové logy.",
     "identity_failed": "Fresh Chat nedokázal vytvořit nebo ověřit pracovní identitu.",
 }
@@ -109,6 +113,9 @@ SESSION_ERRORS={
     "Aplikace neposkytla revizi oprávnění.":"context_invalid",
     "Aplikace nepotvrdila rozsah pracovních dat.":"context_invalid",
     "Identita již není propojena.":"identity_failed",
+    "Účet je deaktivován.":"identity_failed",
+    "Neplatná embed relace.":"context_invalid",
+    "Neplatná reference kontextu.":"context_invalid",
 }
 def remote_error(path,status,message):
     if path=="/v1/embed/sessions":
@@ -147,11 +154,75 @@ def revoke_all(db, user_id: int) -> None:
     db.execute(delete(FreshChatHostSession).where(FreshChatHostSession.user_id == user_id))
 
 
+def session_schema_error(db):
+    """Check the deployed database without mutating schema or leaking driver errors."""
+    try:
+        table=FreshChatHostSession.__table__
+        inspector=inspect(db.connection())
+        if not inspector.has_table(table.name):
+            return "session_schema_missing"
+        columns={column["name"] for column in inspector.get_columns(table.name)}
+        return None if set(table.columns.keys())<=columns else "session_schema_missing"
+    except Exception:
+        return "session_database_unavailable"
+
+def verify_engine_connector():
+    """Same non-model verification endpoint as Ema, before consuming a pairing code."""
+    if settings.engine_url.rstrip("/")!="https://aiengine.freshcrackers.cz":
+        raise ChatHostError("configuration")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(12.0,connect=4.0),follow_redirects=False,trust_env=False) as client:
+            response=client.get("https://aiengine.freshcrackers.cz/v1/media/capabilities",
+                headers={"Authorization":"Bearer "+settings.engine_api_key,"Accept":"application/json"})
+        if response.status_code in (401,403):raise ChatHostError("engine_key_rejected")
+        if response.status_code==402:raise ChatHostError("credits")
+        if response.status_code!=200:raise ChatHostError("engine_unavailable")
+    except httpx.RequestError:
+        raise ChatHostError("engine_unavailable") from None
+
+def pair_application(db,code):
+    if not isinstance(code,str) or not TOKEN.fullmatch(code):raise ChatHostError("invalid")
+    if not configured(pairing=True):raise ChatHostError("configuration")
+    error=session_schema_error(db)
+    if error:raise ChatHostError(error)
+    verify_engine_connector()
+    return post_chat("/v1/embed/pair",dict(app_code=settings.fresh_chat_app_code,
+        origin=settings.app_url,pair_code=code))
+
+def probe_session(db,user,project,role):
+    """Single read-only diagnostic flow for superadmin and scheduled audit."""
+    if activation_error(user):
+        return "unverified",PAIR_ERRORS[activation_error(user)]
+    if not project or not role or project.status=="archived":
+        return "unverified","Vyber aktivní projekt pro ověření pracovní relace."
+    error=session_schema_error(db)
+    if error:return "failed",PAIR_ERRORS[error]
+    group=secrets.token_urlsafe(32)
+    try:
+        payload=new_session(db,user,project,role,group,"development",secrets.token_urlsafe(32))
+        result=post_chat("/v1/embed/sessions",payload)
+        if not isinstance(result.get("grant"),str) or not result["grant"] or len(result["grant"])>512:
+            raise ChatHostError("remote_rejected")
+        return "verified","Fresh Chat potvrdil projektovou relaci a callback. Bez volání AI modelu."
+    except ChatHostError as exc:
+        db.rollback()
+        return "failed",PAIR_ERRORS.get(exc.code,PAIR_ERRORS["remote_rejected"])
+    except httpx.RequestError:
+        return "failed",PAIR_ERRORS["network"]
+    except Exception:
+        db.rollback()
+        return "failed",PAIR_ERRORS["session_prepare"]
+    finally:
+        try:revoke(db,user.id,group)
+        except Exception:db.rollback()
+
 def new_session(db, user, project, role, group, module, nonce) -> dict:
     if (not enabled(user) or not role or project.status == "archived"
             or module not in SCREENS or not isinstance(nonce, str)
             or not NONCE.fullmatch(nonce)):
         raise ValueError("Unauthorized context")
+    error=session_schema_error(db)
+    if error:raise ChatHostError(error)
     now = datetime.utcnow()
     db.execute(delete(FreshChatHostSession).where(
         FreshChatHostSession.expires_at <= now))
@@ -253,7 +324,7 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "github_snapshot_available":board["available"],"github_snapshot_partial":board["partial"],
         "github_snapshot_time":board["fetched_at"],
         "reusable_components": context_catalog(),
-        "account_library": [{"title":i.title[:120],"category":i.category[:80]} for i in own_library],
+        "account_library": [{"title":str(i.title or "")[:120],"category":str(i.category or "")[:80]} for i in own_library],
         "library_url": "/library",
         "work_api": "read-only; no writes or deployment"
     }

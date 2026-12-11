@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ app_name }}</title>
+  <meta name="application-version" content="{{ app_version|default('unknown') }}">
   <link rel="icon" href="https://www.freshcrackers.cz/wp-content/uploads/2023/10/Fresh-Crackers-Logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=45">
-  <link rel="stylesheet" href="/static/library/fresh-typography/v1/typography.css?v=1">
-  <link rel="stylesheet" href="/static/workspace.css?v=2">
-  <script defer src="/static/library/fresh-form/v1/form.js"></script>
-  <link rel="stylesheet" href="/static/library/fresh-form/v1/form.css">
+  <link rel="stylesheet" href="/static/app.css?v={{ app_version|default('unknown') }}">
+  <link rel="stylesheet" href="/static/library/fresh-typography/v1/typography.css?v={{ app_version|default('unknown') }}">
+  <link rel="stylesheet" href="/static/workspace.css?v={{ app_version|default('unknown') }}">
+  <script defer src="/static/library/fresh-form/v1/form.js?v={{ app_version|default('unknown') }}"></script>
+  <link rel="stylesheet" href="/static/library/fresh-form/v1/form.css?v={{ app_version|default('unknown') }}">
 </head>
 <body>
 

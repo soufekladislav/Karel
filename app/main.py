@@ -82,6 +82,8 @@ async def browser_mutation_security(request: Request, call_next):
             return HTMLResponse('Požadavek byl odmítnut z bezpečnostních důvodů (původ formuláře).',
                                 status_code=403)
     response = await call_next(request)
+    if not request.url.path.startswith('/static/'):
+        response.headers.setdefault('X-Karel-Version', APP_VERSION)
     # Never permit browser caching of private pages and responses.
     if request.url.path not in ('/static/app.css',) and not request.url.path.startswith('/static/'):
         response.headers.setdefault('Cache-Control', 'no-store')
@@ -128,7 +130,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.0-alpha.46-operational-workspace'
+APP_VERSION = '2.0.47'
 
 
 PROJECT_SPEC_KINDS = {
@@ -233,7 +235,8 @@ def healthz():
     # This endpoint is public: never expose DB/host exceptions or admin state.
     state = bootstrap_state()
     ok = bool(state.get('ok'))
-    return JSONResponse({'ok': ok, 'status': 'ready' if ok else 'unavailable'},
+    return JSONResponse({'ok': ok, 'status': 'ready' if ok else 'unavailable',
+                         'service':'karel','version':APP_VERSION},
                         status_code=200 if ok else 503)
 
 def ctx(request, user=None, **extra):
@@ -273,7 +276,7 @@ def ctx(request, user=None, **extra):
             'fresh_chat_pilot': fresh_chat_host.enabled(user),
             'fresh_chat_activation_error': fresh_chat_host.activation_error(user),
             'fresh_chat_admin': bool(user and is_superadmin(user)),
-            'fresh_chat_app_code': settings.fresh_chat_app_code, **extra}
+            'fresh_chat_app_code': settings.fresh_chat_app_code, 'app_version':APP_VERSION, **extra}
 
 
 def require_user(request: Request, db: Session):
@@ -444,6 +447,9 @@ def fresh_chat_bootstrap(request: Request, body: dict, db: Session = Depends(get
         group = request.session.setdefault("karel_fresh_chat_group", secrets.token_urlsafe(32))
         payload = fresh_chat_host.new_session(db, u, project, role, group,
             context.get("module"), body.get("nonce"))
+    except fresh_chat_host.ChatHostError as exc:
+        db.rollback()
+        return chat_failure(exc.code)
     except (ValueError, TypeError):
         return chat_failure("context_invalid",403,record=False)
     except Exception:
@@ -634,6 +640,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                 issue_previous="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page-1}),
                 issue_next="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page+1}),
                 github_can_move=github_board_write_allowed(u,p,link),
+                github_can_edit_docs=github_document_write_allowed(u,p,link),
                 github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
                 notice=request.query_params.get('notice',''),error=request.query_params.get('error',''),
@@ -1022,6 +1029,20 @@ def edit_project(request:Request, project_id:int, name:str=Form(...), descriptio
     db.commit()
     return RedirectResponse(f'/projects/{p.id}?view=manage&notice='+
                             quote('Název a popis projektu byly uloženy.'),303)
+
+@app.post('/projects/{project_id}/spec/field')
+def edit_project_spec_field(request:Request,project_id:int,kind:str=Form(...),value:str=Form(''),previous:str=Form(''),db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    if p.status=='archived' or kind not in PROJECT_SPEC_KINDS or kind=='project_type':raise HTTPException(403)
+    if len(value)>10000:raise HTTPException(400,"Příliš dlouhý obsah.")
+    if project_spec(db,p.id).get(kind,'')!=previous:
+        raise HTTPException(409,"Projektové pole se mezitím změnilo. Zkopíruj rozepsaný obsah a načti novou verzi.")
+    save_project_spec_value(db,p.id,kind,value)
+    p.updated_at=datetime.utcnow()
+    db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='project_spec_updated',detail='Upraveno pole '+kind))
+    db.commit()
+    return RedirectResponse(f'/projects/{p.id}?view=docs&notice='+quote('Lokální projektový údaj uložen.'),303)
 
 @app.post('/projects/{project_id}/spec')
 def edit_project_spec(request:Request, project_id:int, purpose:str=Form(''), project_type:str=Form(''), business_goal:str=Form(''), functional_goal:str=Form(''), project_scope:str=Form(''), project_deadline:str=Form(''), project_plan:str=Form(''), db:Session=Depends(get_db)):
@@ -1558,9 +1579,9 @@ def admin_pair_fresh_chat(request:Request, pair_code:str=Form(...), db:Session=D
         integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS['configuration'])
         return RedirectResponse('/admin?chat_pair=configuration',303)
     try:
-        fresh_chat_host.post_chat('/v1/embed/pair',dict(app_code=settings.fresh_chat_app_code,origin=settings.app_url,pair_code=pair_code))
+        fresh_chat_host.pair_application(db,pair_code)
         integration_health.record('chat','paired','Párování potvrzeno. Ověř projektovou relaci.')
-        return RedirectResponse('/admin?chat_pair=ok',303)
+        return RedirectResponse('/admin?chat_pair=ok#integration-chat',303)
     except fresh_chat_host.ChatHostError as exc:
         integration_health.record('chat','failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Párování odmítnuto.'))
         return RedirectResponse('/admin?chat_pair='+exc.code,303)
@@ -1579,28 +1600,7 @@ def admin_integration_check(request:Request, name:str=Form(...), project_id:int=
     if name=='chat':
         project=db.get(Project,project_id) if project_id else None
         role=project_role(db,u,project) if project else ''
-        if fresh_chat_host.activation_error(u):
-            state,detail='unverified',fresh_chat_host.PAIR_ERRORS[fresh_chat_host.activation_error(u)]
-        elif not role or project.status=='archived':
-            state,detail='unverified','Vyber aktivní projekt pro ověření pracovní relace.'
-        else:
-            group=secrets.token_urlsafe(32)
-            try:
-                payload=fresh_chat_host.new_session(db,u,project,role,group,'development',secrets.token_urlsafe(32))
-                result=fresh_chat_host.post_chat('/v1/embed/sessions',payload)
-                if not isinstance(result.get('grant'),str) or not result['grant'] or len(result['grant'])>512:
-                    raise ValueError()
-                state,detail='verified','Fresh Chat potvrdil projektovou relaci a callback. Bez volání AI modelu.'
-            except fresh_chat_host.ChatHostError as exc:
-                state,detail='failed',fresh_chat_host.PAIR_ERRORS.get(exc.code,'Fresh Chat relaci odmítl.')
-            except httpx.RequestError:
-                state,detail='failed',fresh_chat_host.PAIR_ERRORS['network']
-            except Exception:
-                db.rollback()
-                state,detail='failed','Projektovou relaci se nepodařilo ověřit.'
-            finally:
-                try: fresh_chat_host.revoke(db,u.id,group)
-                except Exception: db.rollback()
+        state,detail=fresh_chat_host.probe_session(db,u,project,role)
     else:
         project=db.get(Project,project_id) if project_id else None
         link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==project_id)) if project and project.status!='archived' else None
@@ -1657,7 +1657,7 @@ def admin_console(request:Request, db:Session=Depends(get_db)):
     }
     projects=db.scalars(select(Project).where(Project.status!='archived').order_by(Project.name)).all()
     links={l.project_id:l for l in db.scalars(select(GitHubRepoLink)).all()}
-    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),self_audit_status=self_audit.chat_summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
+    return templates.TemplateResponse('admin.html',ctx(request,u,users=users,stats=stats,system=_system_stats(),version=APP_VERSION,db_driver=engine.url.drivername,manifest_url='/manifest.json',security_checks=collect_security_checks(settings, bootstrap_state()),chat_checks=fresh_chat_host.configuration_checks(),chat_schema_error=fresh_chat_host.session_schema_error(db),chat_pair_errors=fresh_chat_host.PAIR_ERRORS,integration_states=integration_health.summary(),self_audit_status=self_audit.chat_summary(),integration_projects=projects,integration_links=links,chat_origin=settings.app_url,chat_app_code=settings.fresh_chat_app_code,github_read_configured=bool(settings.github_read_token),github_write_configured=bool(settings.github_projects_write_token),github_write_enabled=settings.github_projects_write_enabled,github_owners_configured=bool(settings.github_allowed_owners)))
 
 @app.post('/admin/users/{user_id}/role')
 def admin_user_role(request:Request,user_id:int,role:str=Form(...),db:Session=Depends(get_db)):
@@ -1863,6 +1863,57 @@ def github_issue_editor_context(request,db,project_id,number):
     if type(number) is not int or number<=0:raise HTTPException(400)
     return u,p,link
 
+def github_document_write_allowed(user,project,link):
+    if not (is_superadmin(user) and project.status!='archived' and link and
+            settings.github_content_write_enabled and settings.github_content_write_token):
+        return False
+    try:
+        validate_repository(link.repository_full_name,settings.github_allowed_owners)
+        return True
+    except GitHubSyncError:return False
+
+def github_doc_context(request,db,project_id,path):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,write=True)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not github_document_write_allowed(u,p,link):raise HTTPException(403,"Editace dokumentace GitHubu není povolena.")
+    if path not in {d["path"] for d in github_workspace(link)["docs"]}:raise HTTPException(404)
+    return u,p,link
+
+@app.get('/projects/{project_id}/github/document/edit',response_class=HTMLResponse)
+def github_document_edit(request:Request,project_id:int,path:str,db:Session=Depends(get_db)):
+    from .services import github_project_editor as editor
+    u,p,link=github_doc_context(request,db,project_id,path)
+    try:
+        with GitHubReader(token=settings.github_content_write_token) as reader:
+            doc=editor.load(reader,link.repository_full_name,settings.github_allowed_owners,path)
+    except GitHubSyncError as exc:
+        return RedirectResponse(f'/projects/{p.id}?view=docs&error='+quote(str(exc)[:300]),303)
+    return templates.TemplateResponse('github_document_edit.html',ctx(request,u,project=p,view='docs',
+        project_mode='github',doc=doc,editor_error=''))
+
+@app.post('/projects/{project_id}/github/document/edit')
+def github_document_save(request:Request,project_id:int,path:str=Form(...),body:str=Form(''),
+        sha:str=Form(...),head:str=Form(...),db:Session=Depends(get_db)):
+    from .services import github_project_editor as editor
+    u,p,link=github_doc_context(request,db,project_id,path)
+    try:
+        with GitHubReader(token=settings.github_content_write_token) as reader:
+            result=editor.propose(reader,link.repository_full_name,settings.github_allowed_owners,path,sha,head,body)
+    except GitHubSyncError as exc:
+        return templates.TemplateResponse('github_document_edit.html',ctx(request,u,project=p,view='docs',
+            project_mode='github',doc={'path':path,'body':body[:49152],'sha':sha,'head':head},editor_error=str(exc)[:400]),status_code=409)
+    notice='Dokument je beze změny.'
+    if result["changed"]:
+        notice='Návrh změny uložen na GitHub jako PR #'+str(result["number"])+'. Čeká na schválení.'
+        try:
+            link.last_synced_at=None
+            link.updated_at=datetime.utcnow()
+            db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='github_document_proposed',detail='GitHub PR #'+str(result["number"])))
+            db.commit()
+        except Exception:db.rollback()
+    return RedirectResponse(f'/projects/{p.id}?view=docs&notice='+quote(notice),303)
+
 @app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
 def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
     from .services import github_issue_editor as editor
@@ -1870,24 +1921,33 @@ def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=
     try:
         with GitHubReader(token=settings.github_projects_write_token) as reader:
             issue=editor.load(reader,link.repository_full_name,number,settings.github_allowed_owners)
+            try: options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
+            except GitHubSyncError: options=None
     except GitHubSyncError as exc:
         return RedirectResponse(f'/projects/{p.id}?view=tasks&error='+quote(str(exc)[:300]),303)
     return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',
-        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),
+        project_mode='github',issue=editor.fields(issue),number=number,revision=editor.revision(issue),options=options,
         source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=''))
 
 @app.post('/projects/{project_id}/github/issues/{number}/edit')
 def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=Form(...),
-        body:str=Form(''),state:str=Form(...),revision:str=Form(...),db:Session=Depends(get_db)):
+        body:str=Form(''),state:str=Form(...),revision:str=Form(...),
+        edit_metadata:str=Form(''),labels:list[str]=Form([]),assignees:list[str]=Form([]),milestone:str=Form(''),db:Session=Depends(get_db)):
     from .services import github_issue_editor as editor
     from .services.github_snapshot_codec import encode_snapshot
     u,p,link=github_issue_editor_context(request,db,project_id,number)
+    meta=None
+    options=None
     try:
+        if edit_metadata=='1':
+            if milestone and not milestone.isdecimal():raise GitHubSyncError('Neplatný milestone.')
+            meta=editor.metadata_values(labels,assignees,int(milestone) if milestone else None)
         with GitHubReader(token=settings.github_projects_write_token) as reader:
-            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state)
+            if meta is not None:options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
+            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
     except GitHubSyncError as exc:
         return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
-            issue={'title':title[:250],'body':body[:65536],'state':state},number=number,revision=revision,
+            issue={'title':title[:250],'body':body[:65536],'state':state,**(meta or {})},number=number,revision=revision,options=options,
             source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
     # GitHub is authoritative; cache update is best effort, not a second Issue.
     notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
@@ -1908,6 +1968,24 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
         db.rollback()
         notice+=' Místní snímek nelze aktualizovat; obnov data.'
     return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
+
+@app.post('/projects/{project_id}/github/board/select')
+def github_board_select(request:Request,project_id:int,board_id:str=Form(''),db:Session=Depends(get_db)):
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id,manage=True)
+    if p.status=='archived':raise HTTPException(403)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id).with_for_update())
+    if not link:raise HTTPException(404)
+    snap=decode_snapshot(link.snapshot_json)
+    if snap.get('repository','').casefold()!=link.repository_full_name.casefold() or (board_id and board_id not in {b.get('id') for b in snap.get('projects_v2',[])}):
+        raise HTTPException(409,"GitHub Project není v aktuálním snímku.")
+    if board_id:snap['selected_board_id']=board_id
+    else:snap.pop('selected_board_id',None)
+    from .services.github_snapshot_codec import encode_snapshot
+    link.snapshot_json=encode_snapshot(snap)
+    link.updated_at=datetime.utcnow()
+    db.commit()
+    return RedirectResponse(f'/projects/{p.id}?view=tasks',303)
 
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
