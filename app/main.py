@@ -2086,7 +2086,7 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
     try:
         allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
         with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
-            snap=reader.snapshot(repo,allowed)
+            snap=reader.snapshot(repo,allowed,overview_mode=True)
         if snap.get("private") and not private_mode:
             raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
         saved=upsert_snapshot(db,p.id,u.id,snap)
@@ -2126,7 +2126,7 @@ def github_project_sync(request: Request, project_id: int,
         ) and (datetime.utcnow()-link.last_synced_at).total_seconds() < 300:
             raise GitHubSyncError('GitHub byl načten před chvílí. Další obnovu můžeš spustit po pěti minutách.')
         with GitHubReader(token=settings.github_read_token if admin_private_mode else '') as reader:
-            snapshot = reader.snapshot(repo, allowed)
+            snapshot = reader.snapshot(repo, allowed,overview_mode=True)
         if not admin_private_mode and snapshot.get('private'):
             raise GitHubSyncError(
                 'Soukromé repozitáře vyžadují samostatné autorizované připojení GitHub účtu.'
