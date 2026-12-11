@@ -36,6 +36,17 @@ BUILTIN_COMPONENTS = (
         "assets":(),
     },
     {
+        "id":"fresh-automation","title":"Fresh Automation – automatizovaný provoz","version":"1.0.0",
+        "category":"Standard / provoz a automatizace",
+        "status":"standard schválen · implementace a provozní přejímka čeká",
+        "description":"Společné plánování úloh napříč aplikacemi a servery: řízení souběhu a kapacity, fronta, priority, jitter, ochrana interaktivního provozu, adaptivní dávkování a evidence běhů.",
+        "tags":("automatizace","automation","cron","scheduler","fronta","souběh","výkon","limity","EXON","monitoring","job","server"),
+        "source":"https://github.com/soufekladislav/Karel/blob/main/app/static/library/fresh-automation/v1/README.md",
+        "source_label":"Karel · kanonický standard Fresh Automation",
+        "spec":"/static/library/fresh-automation/v1/README.md",
+        "assets":(),
+    },
+    {
         "id":"fresh-widgets","title":"Fresh Widgets – Chat a zpětná vazba","version":"1.0.0",
         "category":"UI / sdílené komponenty",
         "status":"jedna referenční implementace · Karel a Ema · provozní přejímka čeká",
