@@ -103,7 +103,7 @@ class GitHubPublicReadTests(LifecycleTests):
                 calls.append(token)
             def __enter__(self):return self
             def __exit__(self,*args):pass
-            def snapshot(self,repo,allowed):
+            def snapshot(self,repo,allowed,**kwargs):
                 testcase.assertEqual(repo,"otherowner/test-repo")
                 testcase.assertEqual(allowed,"otherowner")
                 return testcase.public_snapshot(repo)
@@ -127,7 +127,7 @@ class GitHubPublicReadTests(LifecycleTests):
             def __init__(self,token):calls.append(token)
             def __enter__(self):return self
             def __exit__(self,*args):pass
-            def snapshot(self,repo,allowed):return testcase.public_snapshot(repo,private=True)
+            def snapshot(self,repo,allowed,**kwargs):return testcase.public_snapshot(repo,private=True)
         with patch("app.main.require_user",return_value=self.owner),\
              patch("app.main.GitHubReader",FakeReader),\
              patch.object(settings,"github_read_token","PRIVATE-TOKEN"):
