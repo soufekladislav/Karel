@@ -13,7 +13,7 @@ function chat(root){
  const handle=el("div","fw-chat-resize");handle.tabIndex=0;handle.setAttribute("role","separator");handle.setAttribute("aria-label","Šířka chatu");handle.setAttribute("aria-orientation","vertical");handle.setAttribute("aria-valuemin","360");handle.title="Tažením změň šířku, dvojklikem obnov 520 px";
  const head=el("header","fw-chat-head"),heading=el("div"),closeButton=btn("","×","Zavřít chat");closeButton.id="fresh-widget-chat-close";heading.append(el("strong","",title),el("small","","Fresh Chat"));head.append(heading,closeButton);panel.append(handle,head);
  // Optional picker is supplied only where a host needs a project selected.
- const picker=root.querySelector("[data-fw-project-picker]");if(picker){picker.classList.add("fw-chat-context");panel.append(picker);}
+ const picker=root.querySelector("[data-fw-project-picker]");if(picker){picker.hidden=false;picker.classList.add("fw-chat-context");panel.append(picker);}
  const select=picker?.querySelector("select"),container=el("div","fw-chat-body");panel.append(container);
  if(config.footerUrl&&safePath(config.footerUrl)){const a=el("a","fw-chat-foot",config.footerLabel||"Podrobnosti");a.href=safePath(config.footerUrl);panel.append(a);}
  root.append(launcher,backdrop,panel);
