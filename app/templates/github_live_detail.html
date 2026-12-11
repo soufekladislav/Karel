@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container fresh-clean"><header class="view-head"><div><h1>{{ title }}</h1><p>{{ project.name }} · aktuální obsah z GitHubu, ne lokální snímek</p></div><a class="btn secondary" href="{{ source_url }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a></header><a href="/projects/{{ project.id }}?view={{ view }}">← Zpět</a><section class="card dev-document">{{ content|message_md|safe }}</section></div>
+{% endblock %}
