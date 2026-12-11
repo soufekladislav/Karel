@@ -130,7 +130,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.47'
+APP_VERSION = '2.0.48'
 
 
 PROJECT_SPEC_KINDS = {
@@ -1958,6 +1958,8 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
             for idx,row in enumerate(snapshot.get('issues',[])):
                 if row.get('number')==number:
                     snapshot['issues'][idx]=editor._issue(result)
+                    if snapshot.get("overview_only"):
+                        snapshot["issues"][idx].pop("body_excerpt",None)
                     break
             link.snapshot_json=encode_snapshot(snapshot)
         link.last_synced_at=None
