@@ -5,6 +5,7 @@
     <span>{% if gh_workspace.available %}GitHub · poslední synchronizace <time datetime="{{ gh_workspace.fetched_at or '' }}">{{ (gh_workspace.fetched_at or 'čas neuveden')[:16]|replace('T',' ') }}{% if gh_workspace.fetched_at %} UTC{% endif %}</time>{% if gh_workspace.error %} · chyba posledního pokusu{% endif %}{% if gh_workspace.partial %} · neúplná data{% endif %}{% else %}GitHub · zatím nenačteno{% endif %}</span>
     {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
   </div>
+  {% if gh_workspace.overview_only %}<small class="dev-source">Pracovní přehled · úplné detaily a starší historie se načítají z GitHubu při otevření nebo hledání.</small>{% endif %}
   <p id="dev-board-message" role="status" aria-live="polite"></p>
   <script src="/static/karel-kanban.js?v={{ app_version|default('unknown') }}" defer></script>
   {% if view == 'development' %}
@@ -47,7 +48,7 @@
     {% endfor %}
     </div><section class="dev-panel"><h3>Technický popis · GitHub</h3><p>{{ gh_workspace.description or 'Popis repozitáře není načtený.' }}</p>
       {% if not github_can_edit_docs and can_edit %}<p class="muted">Pro editaci dokumentace je nutný výslovně povolený GitHub Contents + Pull requests konektor. Dokument lze otevřít přímo na GitHubu.</p>{% endif %}{% if gh_workspace.sha %}<p class="dev-source">Zdrojový commit {{ gh_workspace.sha[:12] }}</p>{% endif %}
-      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a>{% if github_can_edit_docs %} <a class="btn secondary small" href="/projects/{{ project.id }}/github/document/edit?path={{ doc.path|urlencode }}">Upravit celý dokument</a>{% endif %}<div class="dev-document">{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
+      {% for doc in gh_workspace.docs %}<details class="fresh-detail"><summary>{{ doc.path }}</summary><div class="fresh-detail-body"><a href="{{ doc.url }}" target="_blank" rel="noopener noreferrer">Dokumentace na GitHubu ↗</a>{% if github_can_edit_docs %} <a class="btn secondary small" href="/projects/{{ project.id }}/github/document/edit?path={{ doc.path|urlencode }}">Upravit celý dokument</a>{% endif %}<div class="dev-document">{% if gh_workspace.overview_only %}Úplný dokument je dostupný na GitHubu.{% else %}{{ (doc.excerpt or doc.text or doc.content or 'Obsah není v uloženém snímku.')|message_md|safe }}{% endif %}</div></div></details>{% else %}<p>Žádný ověřený výňatek dokumentace. Obnov snímek.</p>{% endfor %}
     </section>
     <details class="fresh-detail"><summary>Historické zadání a přílohy</summary><div class="fresh-detail-body"><p class="preline">{{ project_spec.get('functional_goal','') }}</p><p class="preline">{{ project_spec.get('project_scope','') }}</p><a href="/projects/{{ project.id }}?view=files">Soubory</a> · <a href="/projects/{{ project.id }}?view=chat">Archiv komunikace</a></div></details>
   {% elif view == 'tasks' %}
@@ -85,7 +86,7 @@
       {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ "Bez ověřeného stavu" if lane.key=="backlog" and not gh_workspace.board_available else lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
           <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small class="dev-board-state">{{ i.board_status }}</small>{% endif %}</summary>
-          <div class="dev-issue-detail"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>
+          <div class="dev-issue-detail">{% if gh_workspace.overview_only %}<a href="/projects/{{ project.id }}?view=tasks&q=%23{{ i.number }}">Načíst aktuální detail Issue</a>{% else %}<p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% endif %}
             <p><b>Issue:</b> {{ 'otevřené' if i.state=='open' else 'uzavřené' }}{% if i.state_reason %} · {{ i.state_reason }}{% endif %}</p>
             {% if i.assignees %}<p><b>Řeší:</b> {{ i.assignees|join(', ') }}</p>{% endif %}
             {% if i.labels %}<p><b>Štítky:</b> {{ i.labels|join(', ') }}</p>{% endif %}
