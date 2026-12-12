@@ -14,6 +14,7 @@ class GitHubWorkspaceTests(unittest.TestCase):
               {"number":1,"title":"Fix UI","state":"open","milestone_number":3,"milestone":"v2"},
               {"number":2,"title":"Unassigned","state":"open"},
               {"number":3,"title":"Closed","state":"closed"}],
+              "local_kanban":{"1":"working"},
               "projects_v2":[{"items":[{"repository":"owner/repo","number":1,"fields":{"Status":"In Progress"}},
                  {"repository":"different/repo","number":2,"fields":{"Status":"Done"}}]}],
               "milestones_available":True,"milestones":[{"number":3,"title":"v2","state":"open","due_on":"2026-12-20","open_issues":1,"closed_issues":0}],
@@ -27,6 +28,20 @@ class GitHubWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.board["lanes"][0]["items"][0]["number"],2)
         self.assertEqual(self.board["next_release"]["issues"][0]["number"],1)
         self.assertEqual(self.board["unassigned"][0]["number"],2)
+        self.assertTrue(self.board["issues"][0]["movable"])
+        self.assertTrue(self.board["issues"][1]["movable"])
+        self.assertFalse(self.board["issues"][2]["movable"])
+    def test_legacy_board_never_sets_local_workflow(self):
+        snap=json.loads(self.link.snapshot_json)
+        snap.pop("local_kanban")
+        snap["partial"]={"projects":True}
+        self.link.snapshot_json=json.dumps(snap)
+        board=workspace(self.link)
+        self.assertEqual(board["issues"][0]["lane"],"backlog")
+        self.assertTrue(board["issues"][0]["movable"])
+        self.assertTrue(board["board_available"])
+        self.assertFalse(board["partial"])
+
     def test_missing_and_wrong_repository_are_not_reported_as_verified(self):
         self.assertFalse(workspace(None)["available"])
         self.link.repository_full_name="owner/other"

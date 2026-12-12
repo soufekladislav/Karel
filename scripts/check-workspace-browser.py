@@ -114,6 +114,18 @@ def main():
                                 page.screenshot(path=str(output/f"{w}-docs.png"))
                             if label=="github-tasks":
                                 assert page.locator("input[type=search][name=q]").bounding_box()["width"]>=120,"Collapsed search input"
+                                card=page.locator('.dev-issue[data-number="1"]')
+                                source=card.locator("xpath=ancestor::section[contains(@class,'dev-lane')]")
+                                assert card.get_attribute("draggable")=="true"
+                                target="testing" if source.get_attribute("data-lane")!="testing" else "release"
+                                if w==1440:
+                                    card.drag_to(page.locator('.dev-lane[data-lane="'+target+'"] h3'))
+                                else:
+                                    card.locator("summary").click()
+                                    card.locator(".dev-move").select_option(target)
+                                page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
+                                page.reload(wait_until="domcontentloaded")
+                                assert page.locator('.dev-lane[data-lane="'+target+'"] .dev-issue[data-number="1"]').count()==1
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                             if label.endswith("-staging"):
