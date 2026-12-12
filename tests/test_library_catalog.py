@@ -37,6 +37,15 @@ class LibraryCatalogTests(unittest.TestCase):
         self.assertIn("--fc-type-base:14px",typography)
         self.assertIn("--fc-type-meta:12px",typography)
 
+    def test_automation_standard_is_searchable_and_registered(self):
+        item=next(c for c in library_catalog.search_components("automatizace soubeh") if c["id"]=="fresh-automation")
+        self.assertEqual(item["version"],"1.0.0")
+        root=Path(__file__).resolve().parents[1]/"app"
+        spec=(root/item["spec"].lstrip("/")).read_text(encoding="utf-8")
+        self.assertIn("100 úloh různých aplikací splatných v 07:00",spec)
+        self.assertIn("Globální atomická rezervace kapacity",spec)
+        self.assertTrue(any(c["id"]==item["id"] for c in library_catalog.context_catalog()))
+
     def test_suggestions_do_not_expose_other_accounts(self):
         engine=create_engine("sqlite+pysqlite:///:memory:")
         Base.metadata.create_all(engine)

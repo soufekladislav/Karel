@@ -40,9 +40,13 @@ class FeedbackTests(unittest.TestCase):
             self.assertFalse(feedback.authorized('ema',{'Authorization':'Bearer '+'a'*40}))
             self.assertFalse(feedback.authorized('unknown',{'Authorization':'Bearer '+'a'*40}))
             self.assertFalse(feedback.authorized('fresh-chat',{}))
-    def test_catalogue_contains_seven_with_assets(self):
+    def test_catalogue_contains_required_standards_with_assets(self):
         items=library_catalog.search_components('')
-        self.assertEqual(len(items),7)
+        ids=[item['id'] for item in items]
+        required={'fresh-search-filter','fresh-operational-manifest','fresh-automation',
+                  'fresh-widgets','fresh-chat-host','fresh-typography','fresh-form','fresh-feedback'}
+        self.assertTrue(required.issubset(ids), f"Missing standards: {required-set(ids)}")
+        self.assertEqual(len(ids),len(set(ids)), "Duplicate catalogue IDs")
         root=Path(__file__).resolve().parents[1]/'app'
         for item in items:
             self.assertTrue((root/item['spec'].lstrip('/')).is_file())
