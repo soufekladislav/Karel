@@ -31,6 +31,26 @@ class BoardWriteTests(unittest.TestCase):
         self.assertEqual([x[0] for x in self.calls],[ITEM_QUERY,BOARD_QUERY,UPDATE_QUERY,ITEM_QUERY])
         self.assertEqual(self.calls[2][1],{"project":"P1","item":"I1","field":"F1","option":"O1"})
 
+    def test_changed_source_status_never_overwrites(self):
+        self.snap["projects_v2"][0]["items"][0]["fields"]={"Status":"In Progress"}
+        self.item["fieldValues"]={"nodes":[{"optionId":"O2","field":{"id":"F1"}}]}
+        with self.assertRaisesRegex(GitHubSyncError,"mezitím změnil"):
+            move_issue(self.reader,self.snap,"owner/repo",7,"working")
+        self.assertEqual([x[0] for x in self.calls],[ITEM_QUERY,BOARD_QUERY])
+
+    def test_new_source_status_never_overwrites_unassigned_cache(self):
+        self.item["fieldValues"]={"nodes":[{"optionId":"O2","field":{"id":"F1"}}]}
+        with self.assertRaisesRegex(GitHubSyncError,"mezitím změnil"):
+            move_issue(self.reader,self.snap,"owner/repo",7,"working")
+        self.assertEqual(len(self.calls),2)
+
+    def test_already_selected_status_is_verified_without_mutation(self):
+        self.snap["projects_v2"][0]["items"][0]["fields"]={"status":"in progress"}
+        self.item["fieldValues"]={"nodes":[{"optionId":"O1","field":{"id":"F1"}}]}
+        out=move_issue(self.reader,self.snap,"owner/repo",7,"working")
+        self.assertEqual(out["status"],"In Progress")
+        self.assertEqual([x[0] for x in self.calls],[ITEM_QUERY,BOARD_QUERY])
+
     def test_foreign_membership_never_writes(self):
         self.item["content"]["repository"]["nameWithOwner"]="other/repo"
         with self.assertRaises(GitHubSyncError):
