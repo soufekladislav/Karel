@@ -28,14 +28,14 @@
   async function post(path,payload){
     const res=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),credentials:"same-origin",cache:"no-store"});
     const data=await res.json().catch(()=>({ok:false,error:"Server nevrátil platnou odpověď."}));
-    if(!res.ok||!data.ok)throw Error(data.error||"GitHub operaci nepotvrdil.");
+    if(!res.ok||!data.ok)throw Error(data.error||"Operace nebyla potvrzena.");
     return data;
   }
   async function move(card,lane){
     if(busy||board.dataset.write!=="1"||!card||card.draggable!==true||!lane||card.closest(".dev-lane")===lane)return;
-    lock(true);notify("Zapisuji změnu do GitHubu…");
+    lock(true);notify("Ukládám pracovní stav v Karlovi…");
     try{
-      const data=await post("move",{number:Number(card.dataset.number),lane:lane.dataset.lane});
+      const data=await post("move",{number:Number(card.dataset.number),lane:lane.dataset.lane,expected:card.closest(".dev-lane").dataset.lane,repository:board.dataset.repository});
       if(data.refresh_required){notify(data.message);return;}
       lane.append(card);
       const old=card.querySelector("summary .dev-board-state");
@@ -46,7 +46,7 @@
         select.replaceChildren(new Option("Vyber stav",""));
         board.querySelectorAll(".dev-lane").forEach(l=>{if(l!==lane)select.add(new Option(l.querySelector("h3").firstChild.textContent.trim(),l.dataset.lane));});
       }
-      applyFilter();notify("GitHub potvrdil změnu: #"+card.dataset.number+" · "+data.status);
+      applyFilter();notify("Karel uložil změnu: #"+card.dataset.number+" · "+data.status);
     }catch(error){notify(error.message+" Karta zůstala na původním místě.");}
     finally{lock(false);}
   }
