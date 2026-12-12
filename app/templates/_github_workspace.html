@@ -67,23 +67,20 @@
     {% if issue_search %}
     <section class="dev-panel">
       <h3>{{ issue_search.total }} {{ 'shod na GitHubu' if issue_search.source=='github' else 'shod v uloženém snímku' }}</h3>
-      <p class="dev-source">{{ 'Zdroj: GitHub Issues API · stav Issue, nikoli stav karty Projects v2.' if issue_search.source=='github' else 'GitHub nedostupný – neúplná lokální náhrada.' }}</p>
+      <p class="dev-source">{{ 'Zdroj: GitHub Issues API · otevřenost Issue, nikoli pracovní stav Karla.' if issue_search.source=='github' else 'GitHub nedostupný – neúplná lokální náhrada.' }}</p>
       {% if issue_search.fetched_at %}<small>Čas zdroje: {{ issue_search.fetched_at }}</small>{% endif %}
       {% if issue_search.error %}<p role="alert">{{ issue_search.error }}</p>{% endif %}
       {% if issue_search.partial %}<p>Výsledky mohou být neúplné. Zúž hledání nebo ověř přímo na GitHubu.</p>{% endif %}
-      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.assignees %}<p>Řešitelé: {{ i.assignees|join(", ") }}</p>{% endif %}{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}{% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
+      {% for i in issue_search['items'] %}<details class="fresh-detail" id="issue-result-{{ i.number }}"><summary>#{{ i.number }} {{ i.title }} · {{ 'otevřené' if i.state=='open' else 'uzavřené' }}</summary><div class="fresh-detail-body"><p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% if i.assignees %}<p>Řešitelé: {{ i.assignees|join(", ") }}</p>{% endif %}{% if i.labels %}<p>Štítky: {{ i.labels|join(', ') }}</p>{% endif %}{% if i.milestone %}<p>Release: {{ i.milestone }}</p>{% endif %}{% if github_can_edit_issues %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a></div></details>{% else %}<p>V tomto výsledku nejsou žádné položky.</p>{% endfor %}
       <nav aria-label="Stránky výsledků">{% if issue_page>1 %}<a class="btn small" href="{{ issue_previous }}">Předchozí</a>{% endif %} Stránka {{ issue_page }} {% if issue_search.more %}<a class="btn small" href="{{ issue_next }}">Další</a>{% endif %}</nav>
     </section>
     {% else %}
-    {% if gh_workspace.boards and github_can_refresh %}<form method="post" class="dev-board-toolbar" action="/projects/{{ project.id }}/github/board/select"><label>GitHub Project<select name="board_id"><option value="">Automaticky (jednoznačné stavy)</option>{% for b in gh_workspace.boards if b.id %}<option value="{{ b.id }}" {% if b.id==gh_workspace.selected_board_id %}selected{% endif %}>{{ b.title or b.id }}</option>{% endfor %}{% if gh_workspace.selected_board_missing %}<option value="{{ gh_workspace.selected_board_id }}" selected disabled>Vybraný board není dostupný</option>{% endif %}</select></label><button class="btn secondary small">Použít board</button></form>{% endif %}
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue ↗</a>{% endif %}</div>
-    <div class="dev-source"><span>Stav karty = GitHub Projects v2. Uzavření Issue je samostatná operace.</span>
-</div>
-    {% if not github_can_move %}<p class="dev-source">Přesuny vyžadují povolený zápisový konektor GitHub Projects (správce účtu).</p>{% endif %}
-    {% if gh_workspace.projects_status != 'ok' or not gh_workspace.boards %}<p class="dev-source">GitHub Projects v2 zatím není dostupný nebo není připojený k repozitáři. Stavy nelze potvrdit; otevřené Issues bez stavu jsou zobrazené vlevo. {% if gh_workspace.projects_errors %}<b>Diagnostika: {{ gh_workspace.projects_errors|join(", ") }}</b>{% endif %} <a href="/projects/{{ project.id }}/github">Detail připojení</a>.</p>{% endif %}
-    <div class="dev-kanban" id="dev-kanban" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
-      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ "Bez ověřeného stavu" if lane.key=="backlog" and not gh_workspace.board_available else lane.label }} <small>{{ lane['items']|length }}</small></h3>
+    <div class="dev-source">Pracovní stav ukládá Karel. Obsah a otevřenost Issue určuje GitHub. Přesun karty Issue neuzavírá.</div>
+    {% if not github_can_move %}<p class="dev-source">Kanban je pouze pro čtení.</p>{% endif %}
+    <div class="dev-kanban" id="dev-kanban" data-repository="{{ gh_workspace.repo }}" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
+      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
           <details><summary><small>#{{ i.number }}{% if i.milestone %} · {{ i.milestone }}{% endif %}</small><strong>{{ i.title }}</strong>{% if i.board_status %}<small class="dev-board-state">{{ i.board_status }}</small>{% endif %}</summary>
           <div class="dev-issue-detail">{% if gh_workspace.overview_only %}<a href="/projects/{{ project.id }}/github/detail?number={{ i.number }}">Načíst aktuální detail Issue</a>{% else %}<p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% endif %}
@@ -92,8 +89,8 @@
             {% if i.labels %}<p><b>Štítky:</b> {{ i.labels|join(', ') }}</p>{% endif %}
             {% if i.updated_at %}<p><b>Aktualizace:</b> {{ i.updated_at[:10] }}</p>{% endif %}
             {% if github_can_move and i.movable %}<label>Přesunout do <select class="dev-move"><option value="">Vyber stav</option>{% for l in gh_workspace.lanes if l.key!=lane.key %}<option value="{{ l.key }}">{{ l.label }}</option>{% endfor %}</select></label>
-            {% elif github_can_move %}<p>Issue není v právě jednom připojeném GitHub Projectu.</p>{% endif %}
-            {% if github_can_move %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
+            {% elif github_can_move %}<p>Uzavřené Issue nelze přesouvat. Znovu jej otevři na GitHubu, pokud je potřeba další práce.</p>{% endif %}
+            {% if github_can_edit_issues %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
           </div></details>
         </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}
     </div>

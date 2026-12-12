@@ -134,10 +134,7 @@
         <details class="fresh-detail">
           <summary>Další technické údaje</summary>
           <div class="fresh-detail-body">
-            <p>GitHub Projects v2: {{ snapshot.projects_v2_status }}. CI: {{ snapshot.actions_status }}.</p>
-            {% for board in snapshot.projects_v2 %}
-            <p><a href="{{ board.url }}" target="_blank" rel="noopener noreferrer">{{ board.title }}</a> – {{ board.get('items',[])|length }} položek</p>
-            {% else %}<p>Pro tento repozitář nejsou dostupné žádné Projects v2 boardy.</p>{% endfor %}
+            <p>Pracovní stavy spravuje Karel. CI: {{ snapshot.actions_status }}.</p>
             {% for run in snapshot.get('workflow_runs',[])[:5] %}
             <p>{% if run.url %}<a href="{{ run.url }}" target="_blank" rel="noopener noreferrer">{{ run.name }}</a>{% else %}{{ run.name }}{% endif %} – {{ run.conclusion or run.status }}</p>
             {% endfor %}
