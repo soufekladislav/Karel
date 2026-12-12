@@ -76,6 +76,27 @@ def move_issue(reader, snapshot, repo, number, lane):
     if len(options)!=1:
         raise GitHubSyncError("Tento sloupec nemá jednoznačný odpovídající stav v GitHub Projectu.")
     option=options[0]
+    # Compare the live status to the status the user saw in the selected
+    # board. Never silently overwrite a change made directly on GitHub.
+    cached_item = next(i for b in snapshot.get("projects_v2", [])
+                       if b.get("id") == project_id
+                       for i in b.get("items", []) if i.get("id") == item_id)
+    cached_fields = cached_item.get("fields") or {}
+    cached_values = {str(v).strip().casefold() for k,v in cached_fields.items()
+                     if str(k).strip().casefold() == field["name"].strip().casefold() and v}
+    live_values = [v for v in (item.get("fieldValues") or {}).get("nodes", [])
+                   if v and (v.get("field") or {}).get("id") == field["id"]]
+    if len(cached_values) > 1 or len(live_values) > 1:
+        raise GitHubSyncError("Stav karty není jednoznačný. Obnov synchronizaci.")
+    current_option_id = live_values[0].get("optionId") if live_values else None
+    current_options = [o for o in field["options"] if o.get("id") == current_option_id] if current_option_id else []
+    if current_option_id and len(current_options) != 1:
+        raise GitHubSyncError("Aktuální stav GitHubu nelze ověřit. Obnov synchronizaci.")
+    live_status = str(current_options[0]["name"]).strip().casefold() if current_options else ""
+    if (next(iter(cached_values), "") != live_status):
+        raise GitHubSyncError("Stav karty se v GitHubu mezitím změnil. Obnov synchronizaci a přesun potvrď znovu.")
+    if current_option_id == option["id"]:
+        return {"board_id":project_id,"item_id":item_id,"field":field["name"],"status":option["name"]}
     # No automatic Issue close/reopen: board status and issue state are distinct.
     result=graphql(reader,UPDATE_QUERY,{"project":project_id,"item":item_id,"field":field["id"],"option":option["id"]})
     if ((result.get("updateProjectV2ItemFieldValue") or {}).get("projectV2Item") or {}).get("id")!=item_id:
