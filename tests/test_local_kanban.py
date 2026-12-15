@@ -67,6 +67,12 @@ class GitHubKanbanTests(unittest.TestCase):
         with patch.object(main,"require_user",return_value=user or self.owner),patch.object(main,"GitHubReader",return_value=self.remote),patch.object(main.integration_health,"record"):
             return main.github_board_move(None,self.project.id,{"number":number,"lane":lane,"expected":expected,"repository":repo},self.db)
 
+    def test_real_http_reader_accepts_empty_delete_response(self):
+        import httpx
+        from app.services.github_connector import GitHubReader
+        with httpx.Client(transport=httpx.MockTransport(lambda request:httpx.Response(204))) as client:
+            self.assertIsNone(GitHubReader(token="test",client=client)._request("DELETE","/repos/demo/repo/issues/7/labels/old"))
+
     def test_move_writes_remote_preserves_bug_and_refresh_obeys_external_change(self):
         self.assertEqual(workspace(self.link)["issues"][0]["lane"],"backlog")
         self.assertEqual(self.move().status_code,200)

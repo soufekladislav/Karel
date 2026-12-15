@@ -55,7 +55,7 @@ def main():
                     "body_excerpt":"Podrobnosti testu"} for n in range(1,21)],
                     "documentation_excerpts":[{"path":"README.md","excerpt":"# Technický popis\n\n"+("Dlouhý dokument pro test scrollování.\n\n"*70)}],
                     "partial":{"projects":True},"projects_v2_status":"unavailable"})))
-            source=json.loads(next(x.snapshot_json for x in db.new if isinstance(x,GitHubRepoLink)))
+            source_snapshot=json.loads(next(x.snapshot_json for x in db.new if isinstance(x,GitHubRepoLink)))
             db.add(Task(project_id=general.id,title="Testovací úkol",status="todo"))
             db.commit()
         # Simulated GitHub independent of DB, used by the real write/read-back route.
@@ -65,7 +65,7 @@ def main():
             def __init__(self,**_):pass
             def __enter__(self):return self
             def __exit__(self,*_):pass
-            def snapshot(self,*_,**__):return dict(copy.deepcopy(source),issues=[_issue(x) for x in remote.values()])
+            def snapshot(self,*_,**__):return dict(copy.deepcopy(source_snapshot),issues=[_issue(x) for x in remote.values()])
             def _request(self,method,path,**kwargs):
                 if path.startswith("/repos/demo/Karel/labels/") and method=="GET":
                     name=unquote(path.rsplit("/",1)[1]);return {"name":name} if name in definitions else None
@@ -154,6 +154,7 @@ def main():
                                 assert remote[1]["labels"]==[{"name":"karel:status:"+target}],"Remote status not updated"
                                 page.reload(wait_until="domcontentloaded")
                                 assert page.locator('.dev-lane[data-lane="'+target+'"] .dev-issue[data-number="1"]').count()==1
+                                page.wait_for_load_state("networkidle")
                                 # External writer changes canonical labels; force a due cache refresh.
                                 remote[1]["labels"]=[{"name":"karel:status:ready"}]
                                 with SessionLocal() as db:

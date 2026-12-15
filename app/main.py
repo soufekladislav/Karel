@@ -2157,7 +2157,7 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
     # Protect API quota; visible board polling is at most once per 5 minutes.
     if decode_snapshot(link.snapshot_json) and link.last_synced_at and (now-link.last_synced_at).total_seconds()<300 and body.get("force") is not True:
         return JSONResponse({"ok":True,"refreshed":False})
-    if body.get("force") is True and link.updated_at and (now-link.updated_at).total_seconds()<15:
+    if body.get("force") is True and link.last_synced_at and link.updated_at and (now-link.updated_at).total_seconds()<15:
         return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
     private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
     repo=link.repository_full_name
