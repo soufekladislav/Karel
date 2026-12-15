@@ -1,5 +1,7 @@
 # Karel – projektový manažer a orchestrátor vývoje
 
+> **Aktuální standard 2.0.50:** [GitHub Issues jako jediný zdroj pravdy](docs/GITHUB_ISSUE_WORKFLOW.md) — obousměrná synchronizace pracovních štítků, přenos lokálních stavů a přejímka.
+
 > Aktuální návrh GitHub pracovního prostoru a centrálního chatu: [nasazení a rozsah](docs/GITHUB_WORKSPACE_CENTRAL_CHAT.md).
 
 > **Společná architektura Fresh Crackers (9. 12. 2026):** [FRESH-ARCHITECTURE.md](FRESH-ARCHITECTURE.md) – cílový standard a role tohoto projektu; má přednost před historickými návrhy architektury. Starší dokumentace zůstává evidencí dosavadního stavu.

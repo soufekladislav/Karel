@@ -20,7 +20,7 @@ from .github_workspace import workspace
 SCHEMA="fresh.karel.self_audit.v1"
 CAPABILITIES={
     "project_dashboard":"implemented","project_documentation":"implemented",
-    "github_issue_kanban":"implemented","github_local_kanban":"implemented","github_issue_write":"implemented",
+    "github_issue_kanban":"implemented","github_issue_label_kanban":"implemented","github_issue_write":"implemented",
     "github_full_sync":"partial","github_delta_sync":"planned",
     "github_milestone_release_overview":"implemented","github_release_deployment":"planned",
     "fresh_chat_host":"implemented","fresh_chat_project_context":"implemented",
@@ -38,11 +38,13 @@ FINDINGS={
     "schema_incomplete":"Porovnej schéma s migracemi; nejdřív záloha.",
     "chat_not_verified":"Ověř Fresh Chat relaci v admin konzoli.",
     "github_read_not_verified":"Ověř GitHub READ na připojeném repozitáři.",
-    "github_write_not_verified":"Ověř skutečné uložení Issue na GitHub.",
+    "github_write_not_verified":"Ověř uložení Issue nebo pracovního štítku na GitHub.",
     "github_snapshot_incomplete":"Prošetři oprávnění repozitáře a stránkování Issues.",
     "github_snapshot_error":"Ověř příčinu poslední neúspěšné synchronizace.",
     "github_snapshot_stale":"Obnov zastaralé snímky GitHubu.",
     "github_snapshot_missing":"Pro připojené repozitáře načti první snímek.",
+    "github_status_conflict":"Oprav více pracovních štítků na jednom Issue.",
+    "github_legacy_status_pending":"Přenes historické lokální stavy podle ověřeného plánu.",
 }
 
 def now_utc():
@@ -71,6 +73,8 @@ def audit(db, version, now=None):
             elif board["partial"]:
                 counts["incomplete"]+=1
             if board["error"]:counts["errors"]+=1
+            if board["status_conflicts"]:findings.add("github_status_conflict")
+            if board["legacy_pending"]:findings.add("github_legacy_status_pending")
             stamp=link.last_synced_at
             if stamp:
                 stamp=stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)

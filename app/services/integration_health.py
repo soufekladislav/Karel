@@ -25,7 +25,7 @@ def fingerprint(name):
         values=[settings.app_url,settings.fresh_chat_app_code,settings.fresh_chat_enabled,
                 settings.fresh_chat_secret,settings.engine_api_key,settings.fresh_chat_user_ids]
     else:
-        values=["repository-issues-v1",settings.github_allowed_owners,settings.github_read_token if name=="github_read" else settings.github_projects_write_token,
+        values=["repository-issues-labels-v2",settings.github_allowed_owners,settings.github_read_token if name=="github_read" else settings.github_projects_write_token,
                 settings.github_projects_write_enabled if name=="github_write" else True]
     return hmac.new(str(settings.secret).encode(),json.dumps(values).encode(),hashlib.sha256).hexdigest()
 
@@ -105,7 +105,7 @@ def github_probe(name,link):
             if not isinstance(issues,list):
                 return "failed","GitHub nevrátil platný seznam Issues."
             if name=="github_write":
-                return "partial","Čtení Issues zápisovým tokenem ověřeno; zápis potvrdí až skutečné vytvoření nebo editace Issue."
+                return "partial","Čtení Issues zápisovým tokenem ověřeno; zápis potvrdí až skutečné vytvoření, editace nebo změna pracovního štítku Issue."
             return "verified","Čtení Issues připojeného repozitáře ověřeno."
     except (httpx.RequestError,ValueError,TypeError,AttributeError):
         return "failed","GitHub API není dostupné nebo vrátilo neplatnou odpověď."

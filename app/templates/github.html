@@ -134,7 +134,7 @@
         <details class="fresh-detail">
           <summary>Další technické údaje</summary>
           <div class="fresh-detail-body">
-            <p>Pracovní stavy spravuje Karel. CI: {{ snapshot.actions_status }}.</p>
+            <p>Pracovní stavy určuje GitHub (štítky karel:status:*). CI: {{ snapshot.actions_status }}.</p>
             {% for run in snapshot.get('workflow_runs',[])[:5] %}
             <p>{% if run.url %}<a href="{{ run.url }}" target="_blank" rel="noopener noreferrer">{{ run.name }}</a>{% else %}{{ run.name }}{% endif %} – {{ run.conclusion or run.status }}</p>
             {% endfor %}

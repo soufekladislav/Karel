@@ -7,6 +7,8 @@ Run: pip install playwright; python -m playwright install chromium;
 import os
 import sys
 import json
+import copy
+from urllib.parse import unquote
 import tempfile
 import threading
 import time
@@ -23,9 +25,11 @@ def main():
         os.environ.update(APP_URL=origin,KAREL_ENV="development",SESSION_HTTPS_ONLY="false",
             APP_SECRET="browser-acceptance-test-only-0123456789",DATABASE_URL="sqlite:///"+tmp+"/test.db",
             ADMIN_EMAIL="qa@example.invalid",ADMIN_PASSWORD="test-only-password",ADMIN_NAME="QA Admin",
-            SUPERADMIN_EMAIL="qa@example.invalid",KAREL_FRESH_CHAT_ENABLED="false",GITHUB_ALLOWED_OWNERS="",
-            GITHUB_READ_TOKEN="",FRESH_AI_ENGINE_API_KEY="")
+            SUPERADMIN_EMAIL="qa@example.invalid",KAREL_FRESH_CHAT_ENABLED="false",GITHUB_ALLOWED_OWNERS="demo",
+            GITHUB_READ_TOKEN="test-read",GITHUB_PROJECTS_WRITE_TOKEN="test-write",GITHUB_PROJECTS_WRITE_ENABLED="true",FRESH_AI_ENGINE_API_KEY="")
         from app.main import app
+        from app import main as app_main
+        from app.services.github_connector import _issue
         from app.database import SessionLocal
         from app.models import User,Project,ProjectMemory,GitHubRepoLink,Task
         from sqlalchemy import select
@@ -51,8 +55,31 @@ def main():
                     "body_excerpt":"Podrobnosti testu"} for n in range(1,21)],
                     "documentation_excerpts":[{"path":"README.md","excerpt":"# Technický popis\n\n"+("Dlouhý dokument pro test scrollování.\n\n"*70)}],
                     "partial":{"projects":True},"projects_v2_status":"unavailable"})))
+            source_snapshot=json.loads(next(x.snapshot_json for x in db.new if isinstance(x,GitHubRepoLink)))
             db.add(Task(project_id=general.id,title="Testovací úkol",status="todo"))
             db.commit()
+        # Simulated GitHub independent of DB, used by the real write/read-back route.
+        remote={n:{"number":n,"title":"Testovací úkol "+str(n),"state":"open","body":"Podrobnosti testu","labels":[]} for n in range(1,21)}
+        definitions=set()
+        class FakeGitHub:
+            def __init__(self,**_):pass
+            def __enter__(self):return self
+            def __exit__(self,*_):pass
+            def snapshot(self,*_,**__):return dict(copy.deepcopy(source_snapshot),issues=[_issue(x) for x in remote.values()])
+            def _request(self,method,path,**kwargs):
+                if path.startswith("/repos/demo/Karel/labels/") and method=="GET":
+                    name=unquote(path.rsplit("/",1)[1]);return {"name":name} if name in definitions else None
+                if path=="/repos/demo/Karel/labels" and method=="POST":
+                    definitions.add(kwargs["data"]["name"]);return kwargs["data"]
+                if path.startswith("/repos/demo/Karel/issues/"):
+                    parts=path.split("/");row=remote[int(parts[5])]
+                    if len(parts)==6 and method=="GET":return copy.deepcopy(row)
+                    if method=="POST" and parts[6]=="labels":
+                        labels={x["name"] for x in row["labels"]};labels.update(kwargs["data"]["labels"]);row["labels"]=[{"name":x} for x in sorted(labels)];return row["labels"]
+                    if method=="DELETE" and parts[6]=="labels":
+                        name=unquote(parts[7]);row["labels"]=[x for x in row["labels"] if x["name"]!=name];return None
+                raise AssertionError((method,path))
+        app_main.GitHubReader=FakeGitHub
         server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=8765,log_level="warning"))
         thread=threading.Thread(target=server.run,daemon=True);thread.start()
         try:
@@ -124,8 +151,19 @@ def main():
                                     card.locator("summary").click()
                                     card.locator(".dev-move").select_option(target)
                                 page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
+                                assert remote[1]["labels"]==[{"name":"karel:status:"+target}],"Remote status not updated"
                                 page.reload(wait_until="domcontentloaded")
-                                assert page.locator('.dev-lane[data-lane="'+target+'"] .dev-issue[data-number="1"]').count()==1
+                                page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\\\"1\\\"]').closest('.dev-lane').dataset.lane===target",arg=target)
+                                page.wait_for_load_state("networkidle")
+                                # External writer changes canonical labels; force a due cache refresh.
+                                remote[1]["labels"]=[{"name":"karel:status:ready"}]
+                                with SessionLocal() as db:
+                                    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==ids[0]))
+                                    link.last_synced_at=None;db.commit()
+                                with page.expect_navigation(wait_until="domcontentloaded"):
+                                    page.locator("#dev-sync").click()
+                                page.wait_for_function("""()=>document.querySelector('.dev-issue[data-number="1"]').closest('.dev-lane').dataset.lane==='ready'""")
+                                page.wait_for_load_state("networkidle")
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                             if label.endswith("-staging"):
@@ -133,7 +171,8 @@ def main():
                             if label in ("github-development","github-tasks","admin","library","settings","github-staging"):
                                 page.screenshot(path=str(output/f"{w}-{label}.png"))
                         except Exception as exc:
-                            errors.append(f"{w} {label}: {exc}")
+                            import traceback
+                            errors.append(f"{w} {label}: {traceback.format_exc()}")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
                     page.locator("#fresh-widget-chat-launcher").click()

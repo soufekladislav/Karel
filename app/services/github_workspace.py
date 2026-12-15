@@ -1,7 +1,8 @@
-"""Repository Issue projection with local Karel workflow; no duplicate tasks."""
+"""Repository Issue projection from canonical GitHub labels; no duplicate tasks."""
 from urllib.parse import quote
 import re
 from .github_snapshot_codec import decode_snapshot
+from .github_status import projection
 
 LANES = (("backlog","Backlog"),("ready","K realizaci"),("working","Ve vývoji"),("testing","K testování"),("release","K nasazení"),("done","Hotovo"))
 STATUS = {"backlog":"backlog","todo":"ready","to do":"ready","ready":"ready","k realizaci":"ready","nezahájeno":"ready","in progress":"working","working":"working","ve vývoji":"working","realizace":"working","in review":"testing","testing":"testing","k testování":"testing","v testování":"testing","done":"done","hotovo":"done","completed":"done","in testing":"testing","review":"testing","ready for review":"testing","ready for testing":"testing","ready for release":"testing","in development":"working","to-do":"ready","plánováno":"backlog","plánované":"backlog","čeká":"ready","rozpracováno":"working","v realizaci":"working","dokončeno":"done"}
@@ -20,10 +21,10 @@ def workspace(link):
         number = row.get("number")
         if not isinstance(number,int) or number <= 0 or row.get("state") not in ("open","closed"):
             continue
-        stored = local.get(str(number))
-        lane = "done" if row["state"]=="closed" else stored if isinstance(stored,str) and stored in dict(LANES) else "backlog"
+        lane, conflict = projection(row)
         issue = dict(row, url=base+"/issues/"+str(number), lane=lane,
-                     board_status=dict(LANES)[lane], movable=row["state"]=="open",
+                     board_status=("Konflikt štítků GitHub" if conflict else dict(LANES)[lane]), status_conflict=conflict,
+                     movable=row["state"]=="open" and not conflict,
                      milestone_key=str(row.get("milestone_number") or row.get("milestone") or ""))
         lanes[lane].append(issue)
         issues.append(issue)
@@ -58,7 +59,8 @@ def workspace(link):
         issues=issues,open_count=(snap.get("counts",{}).get("open_issues",sum(i["state"]=="open" for i in issues)) if snap.get("overview_only") else sum(i["state"]=="open" for i in issues)),
         overview_only=bool(snap.get("overview_only")),overview_counts=snap.get("overview_counts",{}),
         testing_count=len(lanes["testing"]),working_count=len(lanes["working"]),
-        board_available=bool(snap),
+        board_available=bool(snap),legacy_pending=len(local),
+        status_conflicts=sum(i["status_conflict"] for i in issues),
         linked=bool(link),
         open_pr_rows=open_pr_rows[:8],
         recent_closed=sorted([i for i in issues if i["state"]=="closed"],key=lambda i:i.get("closed_at") or "",reverse=True)[:5],

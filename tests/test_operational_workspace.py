@@ -69,6 +69,9 @@ class OperationalWorkspaceTests(unittest.TestCase):
         self.assertEqual(result["issues"][0]["lane"],"backlog")
         snap["local_kanban"]={"1":"working"}
         result=workspace(SimpleNamespace(repository_full_name="demo/repo",snapshot_json=json.dumps(snap),last_error=None))
+        self.assertEqual(result["issues"][0]["lane"],"backlog")
+        snap["issues"][0]["labels"]=["karel:status:working"]
+        result=workspace(SimpleNamespace(repository_full_name="demo/repo",snapshot_json=json.dumps(snap),last_error=None))
         self.assertEqual(result["issues"][0]["lane"],"working")
         self.assertEqual(membership(snap,"demo/repo",1),[("P2","I2")])
 

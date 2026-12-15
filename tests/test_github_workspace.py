@@ -11,7 +11,7 @@ class GitHubWorkspaceTests(unittest.TestCase):
     def setUp(self):
         snap={"repository":"owner/repo","source_commit_sha":"a"*40,"description":"Real repo",
               "fetched_at":"2026-12-10T00:00:00Z","issues":[
-              {"number":1,"title":"Fix UI","state":"open","milestone_number":3,"milestone":"v2"},
+              {"number":1,"title":"Fix UI","state":"open","milestone_number":3,"milestone":"v2","labels":["karel:status:working"]},
               {"number":2,"title":"Unassigned","state":"open"},
               {"number":3,"title":"Closed","state":"closed"}],
               "local_kanban":{"1":"working"},
@@ -34,6 +34,7 @@ class GitHubWorkspaceTests(unittest.TestCase):
     def test_legacy_board_never_sets_local_workflow(self):
         snap=json.loads(self.link.snapshot_json)
         snap.pop("local_kanban")
+        snap["issues"][0].pop("labels")
         snap["partial"]={"projects":True}
         self.link.snapshot_json=json.dumps(snap)
         board=workspace(self.link)
