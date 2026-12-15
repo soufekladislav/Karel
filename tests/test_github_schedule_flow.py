@@ -19,12 +19,13 @@ from app.services.github_schedule import (
     ScheduleReadError,
 )
 from app.services.project_timeline import (
-    BUNDLED_KAREL_SCHEDULE, DRAFT_PATH, load_project_timeline,
+    DRAFT_PATH, load_project_timeline,
     normalize_milestones, parse_checked_in_schedule,
 )
 
 REPO = "soufekladislav/Karel"
 HEAD = "a" * 40
+LEGACY_PATH=Path(__file__).resolve().parent/"fixtures"/"project_schedule_2026-11-20.md"
 
 class FakeReader:
     calls = []
@@ -46,7 +47,7 @@ class FakeReader:
             if not self.available:
                 return None
             self.checked_ref = params["ref"]
-            text = DRAFT_PATH.read_text(encoding="utf-8")
+            text = LEGACY_PATH.read_text(encoding="utf-8")
             raw = text.encode("utf-8")
             blob = hashlib.sha1(
                 b"blob " + str(len(raw)).encode() + b"\x00" + raw).hexdigest()
@@ -59,6 +60,8 @@ class FakeReader:
 
 class ProjectSchedulePilotTests(unittest.TestCase):
     def setUp(self):
+        baseline=patch("app.services.project_timeline.DRAFT_PATH",LEGACY_PATH)
+        baseline.start();self.addCleanup(baseline.stop)
         FakeReader.calls = []
         FakeReader.corrupt_blob = False
         FakeReader.available = True
@@ -88,7 +91,7 @@ class ProjectSchedulePilotTests(unittest.TestCase):
             "Karle, sestav harmonogram projektu s konkrétními termíny."))
         self.assertFalse(is_schedule_request("Jaké jsou otevřené Issues?"))
 
-    def test_pipeline_still_displays_draft_if_exon_omits_docs_directory(self):
+    def test_pipeline_does_not_invent_draft_if_exon_omits_docs_directory(self):
         from app.services import project_timeline
         with patch.object(project_timeline, "DRAFT_PATH",
                           Path("/nonexistent-karel-schedule-folder/schedule.md")):
@@ -96,10 +99,8 @@ class ProjectSchedulePilotTests(unittest.TestCase):
                 self.db, self.project, is_admin=True,
                 linked_repo=REPO)
         self.assertFalse(result["approved"])
-        self.assertEqual(result["source"], "bundled_draft")
-        self.assertEqual(len(result["items"]), 7)
-        self.assertEqual(result["items"][0]["id"], "M0")
-        self.assertEqual(result["items"][-1]["due_date"], "2027-01-29")
+        self.assertEqual(result["source"], "none")
+        self.assertEqual(result["items"], [])
         self.assertEqual(result["overdue"], 0)
 
     def test_live_github_to_user_approval_to_pipeline(self):
@@ -159,16 +160,10 @@ class ProjectSchedulePilotTests(unittest.TestCase):
                 self.db, self.unrelated, self.user, reader_factory=FakeReader)
         self.assertFalse(FakeReader.calls)
 
-    def test_normalize_bundled_matches_github_baseline_milestone_dates(self):
-        doc = normalize_milestones(
-            parse_checked_in_schedule(DRAFT_PATH.read_text(encoding="utf-8")))
-        bundled = normalize_milestones(
-            parse_checked_in_schedule(BUNDLED_KAREL_SCHEDULE))
-        self.assertEqual(
-            [(i["id"], i["start_date"], i["due_date"]) for i in doc],
-            [(i["id"], i["start_date"], i["due_date"]) for i in bundled])
+    def test_current_schedule_has_no_unconfirmed_dates(self):
+        self.assertEqual(parse_checked_in_schedule(DRAFT_PATH.read_text(encoding="utf-8")),[])
 
-    def test_rendering_draft_in_real_jinja_when_docs_missing(self):
+    def test_rendering_empty_timeline_when_docs_missing(self):
         from jinja2 import Environment, FileSystemLoader, select_autoescape
         from app.services import project_timeline
         template_dir = Path(__file__).resolve().parents[1] / "app" / "templates"
@@ -180,9 +175,8 @@ class ProjectSchedulePilotTests(unittest.TestCase):
             plan = load_project_timeline(
                 self.db, self.project, is_admin=True, linked_repo=REPO)
         html = template.render(project=self.project, project_timeline=plan)
-        self.assertIn("M0", html)
-        self.assertIn("29.01.2027", html)
-        self.assertIn("Návrh – čeká na schválení", html)
+        self.assertFalse(plan["items"])
+        self.assertNotIn("29.01.2027",html)
 
 
 if __name__ == "__main__":

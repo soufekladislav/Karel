@@ -96,7 +96,7 @@ def read_live_karel_schedule(db, project, user, *, reader_factory=GitHubReader) 
     milestones = normalize_milestones(parse_checked_in_schedule(text))
     if len(milestones) < 2:
         raise ScheduleReadError(
-            "GitHub dokument neobsahuje dostatek validních datumovaných milníků. "
+            "Aktuální GitHub plán neobsahuje potvrzené datumované milníky. Nejprve ověř kapacitu a realizační plán. "
             "Návrh jsem nezapsal.")
     return {
         "source": "github_verified_document",

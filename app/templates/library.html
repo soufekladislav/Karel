@@ -3,6 +3,7 @@
 <div class="container">
   <header class="view-head"><div><h1>Knihovna</h1><p>Vlastní podklady, schválené komponenty a zdroje hotových řešení.</p></div><button type="button" class="btn secondary small" onclick="toggle('library-add')">+ Přidat položku</button></header>
   {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+  {% if library_health is defined and not library_health.ok %}<div class="error-box" role="alert"><strong>Neúplná instalace Fresh Library.</strong> Chybí nebo nelze přečíst: {{ library_health.missing|join(', ') }}. Vlastní knihovna zůstává dostupná. Nasaď kompletní ověřený balíček Karla.</div>{% endif %}
   <link rel="stylesheet" href="/static/library/fresh-search-filter/v1/search-filter.css">
   <div class="library-search-row">
     <form class="fresh-search" data-fresh-search data-suggest-url="/library/search/suggest" data-csrf="{{ search_csrf }}" method="get" action="/library">
@@ -16,10 +17,10 @@
   <section class="card" id="component-fresh-development"><h2>Vývojový standard Fresh Library · v1.0.0</h2>
     <p>Nejdřív knihovna, potom vývoj. Jedna komponenta, jeden zdroj; aplikace ji pouze skládají a konfigurují.</p>
     <label for="fresh-development-prompt">Závazný prompt pro vývoj</label>
-    <textarea id="fresh-development-prompt" rows="9" readonly>{{ development_prompt }}</textarea>
+    {% if library_health is not defined or library_health.prompt_available %}<textarea id="fresh-development-prompt" rows="9" readonly>{{ development_prompt }}</textarea>
     <div class="library-actions"><button type="button" class="btn primary small" data-fresh-copy="fresh-development-prompt" data-fresh-copy-status="fresh-development-copy-status">Zkopírovat prompt</button><a class="btn secondary small" href="/static/library/fresh-development/v1/prompt.txt" download>Stáhnout prompt</a><a class="btn secondary small" href="/static/library/manifest.json" target="_blank" rel="noopener noreferrer">Manifest komponent</a></div>
-    <p id="fresh-development-copy-status" role="status" aria-live="polite"></p>
-    <details class="fresh-detail"><summary>Celý vývojový standard</summary><div class="fresh-detail-body dev-document">{{ development_standard|message_md|safe }}</div></details>
+    <p id="fresh-development-copy-status" role="status" aria-live="polite"></p>{% else %}<p>Prompt není dostupný. Nezahajuj nový vývoj bez ověřeného standardu.</p>{% endif %}
+    {% if development_standard %}<details class="fresh-detail"><summary>Celý vývojový standard</summary><div class="fresh-detail-body dev-document">{{ development_standard|message_md|safe }}</div></details>{% endif %}
   </section>
   <script defer src="/static/library/fresh-development/v1/copy.js?v=1.0.0"></script>
   <section class="card"><h3>Fresh komponenty a standardy</h3>

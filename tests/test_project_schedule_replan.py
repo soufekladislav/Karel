@@ -32,6 +32,8 @@ REPO = "soufekladislav/Karel"
 class ReplanTests(unittest.TestCase):
     def setUp(self):
         # These historical regression scenarios explicitly model November 2026.
+        baseline=patch('app.services.project_timeline.DRAFT_PATH',Path(__file__).resolve().parent/'fixtures'/'project_schedule_2026-11-20.md')
+        baseline.start();self.addCleanup(baseline.stop)
         for module in ("app.main.date", "app.services.project_schedule_replan.date"):
             clock = patch(module, wraps=date)
             clock.start().today.return_value = NOW

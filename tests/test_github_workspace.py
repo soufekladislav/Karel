@@ -22,6 +22,22 @@ class GitHubWorkspaceTests(unittest.TestCase):
               "documentation_excerpts":[{"path":"README.md","excerpt":"Technical description"}]}
         self.link=SimpleNamespace(repository_full_name="owner/repo",snapshot_json=json.dumps(snap),last_error=None)
         self.board=workspace(self.link)
+    def test_manager_documents_are_selected_even_from_old_reference_index(self):
+        snap=json.loads(self.link.snapshot_json)
+        snap["documentation_paths"]=["README.md","docs/PROJECT_SCHEDULE.md","docs/PRODUCT_SPECIFICATION.md","docs/IMPLEMENTATION_PLAN.md","docs/ARCHITECTURE_AND_SYNCHRONIZATION.md"]
+        self.link.snapshot_json=json.dumps(snap)
+        board=workspace(self.link)
+        self.assertEqual([d["path"] for d in board["docs"]],["docs/PRODUCT_SPECIFICATION.md","docs/IMPLEMENTATION_PLAN.md","docs/ARCHITECTURE_AND_SYNCHRONIZATION.md"])
+        self.assertTrue(all(d["reference_only"] for d in board["docs"]))
+        self.assertTrue(all("/blob/"+"a"*40 in d["url"] for d in board["docs"]))
+        env=Environment(loader=FileSystemLoader([str(ROOT/"app"/"templates"),str(ROOT/"app"/"static")]),autoescape=select_autoescape(["html"]))
+        from app.main import render_message_text
+        env.filters["message_md"]=render_message_text
+        html=env.get_template("_github_workspace.html").render(view="docs",project=SimpleNamespace(id=1,name="Example"),gh_workspace=board,project_spec={},can_edit=True)
+        self.assertIn("Realizační plán",html)
+        self.assertIn("Načíst celý dokument",html)
+        self.assertLess(html.index("Schválené zadání"),html.index("Lokální návrhy"))
+
     def test_real_issue_and_milestone_mapping(self):
         self.assertEqual(self.board["open_count"],2)
         self.assertEqual(self.board["lanes"][2]["items"][0]["number"],1)

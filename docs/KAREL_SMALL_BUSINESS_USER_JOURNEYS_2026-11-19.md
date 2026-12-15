@@ -1,3 +1,5 @@
+> Historický návrh z 19. 11. 2026. Od 15. 12. má přednost [produktová specifikace](PRODUCT_SPECIFICATION.md) a [realizační plán](IMPLEMENTATION_PLAN.md); WordPress je odložený adaptér, GitHub Projects vyřazeny. Níže zachována historie rozhodnutí a UX.
+
 # KAREL – produktové workflow pro malé podnikatele (závazné zadání)
 **Schválená obchodní vize uživatele, 19. 11. 2026.** Založit návaznost na EPIC #1, UX #12, GitHub #6–#8 a Codex #10.
 

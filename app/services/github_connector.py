@@ -49,7 +49,9 @@ def choose_project_docs(paths: list[str], limit: int = MAX_DOC_FILES) -> list[st
         not p.startswith("/") and
         all(ord(ch) >= 32 for ch in p)
     }
-    selected = [available[p.lower()] for p in DOC_PRIORITY if p.lower() in available]
+    # Prefer the actual product definition and current implementation plan where both exist.
+    priority = ("docs/PRODUCT_SPECIFICATION.md", "docs/IMPLEMENTATION_PLAN.md", "docs/ARCHITECTURE_AND_SYNCHRONIZATION.md") + DOC_PRIORITY if "docs/product_specification.md" in available and "docs/implementation_plan.md" in available else DOC_PRIORITY
+    selected = [available[p.lower()] for p in priority if p.lower() in available]
     if not selected:
         selected = [available[p] for p in sorted(available) if
                     p.startswith(("docs/", "readme"))]

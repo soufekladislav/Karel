@@ -3,6 +3,7 @@ from urllib.parse import quote
 import re
 from .github_snapshot_codec import decode_snapshot
 from .github_status import projection
+from .github_connector import choose_project_docs
 
 LANES = (("backlog","Backlog"),("ready","K realizaci"),("working","Ve vývoji"),("testing","K testování"),("release","K nasazení"),("done","Hotovo"))
 STATUS = {"backlog":"backlog","todo":"ready","to do":"ready","ready":"ready","k realizaci":"ready","nezahájeno":"ready","in progress":"working","working":"working","ve vývoji":"working","realizace":"working","in review":"testing","testing":"testing","k testování":"testing","v testování":"testing","done":"done","hotovo":"done","completed":"done","in testing":"testing","review":"testing","ready for review":"testing","ready for testing":"testing","ready for release":"testing","in development":"working","to-do":"ready","plánováno":"backlog","plánované":"backlog","čeká":"ready","rozpracováno":"working","v realizaci":"working","dokončeno":"done"}
@@ -43,6 +44,12 @@ def workspace(link):
             path=d.get("path")
             if isinstance(path,str) and path and not path.startswith("/") and ".." not in path.split("/"):
                 docs.append(dict(d,url=base+"/blob/"+sha+"/"+quote(path,safe="/")))
+    # Old snapshots can already know the paths but not contain the new prioritized references.
+    if re.fullmatch(r"[a-fA-F0-9]{40}",sha):
+        selected=choose_project_docs(snap.get("documentation_paths") or [])
+        by_path={d["path"]:d for d in docs}
+        if selected:
+            docs=[by_path.get(path) or {"path":path,"url":base+"/blob/"+sha+"/"+quote(path,safe="/"),"excerpt":"","reference_only":True} for path in selected]
     releases=[]
     for row in snap.get("releases", []):
         if isinstance(row.get("id"),int):

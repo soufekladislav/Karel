@@ -141,7 +141,10 @@ def main():
                             assert page.locator("[data-fw-chat]").count()==1,"Duplicate/missing shared chat"
                             assert page.locator("[data-fw-feedback]").count()==1,"Duplicate/missing global feedback"
                             if label=="github-docs":
-                                page.locator(".dev-panel details").last.locator("summary").click()
+                                docs=page.locator(".dev-panel").filter(has=page.get_by_role("heading",name="Schválené zadání a realizační plán · GitHub",exact=True))
+                                docs.locator("details summary").first.click()
+                                assert docs.locator(".dev-document").first.is_visible()
+                                assert page.get_by_text("Lokální návrhy a dřívější projektové údaje Karla",exact=True).is_visible()
                                 page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
                                 assert page.evaluate("window.scrollY")>0,"Document does not scroll"
                                 assert page.locator(".dev-document h3").count()>0,"Markdown headings not rendered"
