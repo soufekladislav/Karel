@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "canonical": {
     "repository": "soufekladislav/Karel",
     "path": "app/static/library"
@@ -437,7 +437,7 @@
     {
       "id": "fresh-voice",
       "title": "Fresh Voice – předčítání textu",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "category": "UI / přístupnost a hlas",
       "status": "pilot · čeká na mobilní přejímku",
       "description": "Jeden český hlas v prohlížeči (Piper/WASM), start/stop, krátké úseky, bez hlasu OS, Engine a kreditů. Fresh Chat distribuuje připnutý model.",
