@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"download"
 ROOT_FILES={"startup.py","passenger_wsgi.py","requirements.txt","README.md"}
-ALLOWED_SUFFIXES={".py",".html",".css",".js",".json",".md",".txt",".svg",".png",".jpg",".jpeg",".webp",".ico",".woff",".woff2",".ttf",".sql",".webmanifest"}
+ALLOWED_SUFFIXES={".py",".html",".css",".js",".mjs",".mts",".json",".md",".txt",".svg",".png",".jpg",".jpeg",".webp",".ico",".woff",".woff2",".ttf",".sql",".webmanifest"}
 DENIED_COMPONENTS={"storage","uploads","outputs","workspaces","logs","backup","backups","__pycache__",".git",".venv","venv","node_modules","tmp","download"}
 def tracked(path):
     p=PurePosixPath(path)
