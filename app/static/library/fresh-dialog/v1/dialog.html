@@ -1,0 +1,8 @@
+{# General accessible native dialog; caller supplies three slots. #}
+{% macro shell(dialog_id,heading_id) %}
+<dialog id="{{ dialog_id }}" class="fresh-dialog dev-issue-dialog" aria-labelledby="{{ heading_id }}">
+  <header class="fresh-dialog-header dev-dialog-header">{{ caller('header') }}</header>
+  <div class="fresh-dialog-content dev-dialog-content">{{ caller('body') }}</div>
+  <footer class="fresh-dialog-footer dev-dialog-footer">{{ caller('footer') }}</footer>
+</dialog>
+{% endmacro %}

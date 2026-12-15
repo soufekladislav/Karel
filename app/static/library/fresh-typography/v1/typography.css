@@ -21,9 +21,7 @@ button,input,textarea,select{font-family:inherit}
 .page .integration-status.state-failed{color:#922d2d!important}
 .page .integration-status.state-partial,.page .integration-status.state-paired{color:#73531c!important}
 .page .admin-user b,.page .admin-user select,.page .admin-user>div span,.page .admin-stats span{font-size:var(--fc-type-ui)}
-.page .dev-lane h3,.page .dev-issue,.page .dev-issue summary strong,.page .dev-issue-detail p{font-size:var(--fc-type-ui);line-height:1.55}
-.page .dev-source,.page .dev-issue small,.page .dev-issue summary:after,.page .dev-kpis small,.page .dev-lane h3 small{font-size:var(--fc-type-meta);color:#53634f}
-.page .dev-lane{min-width:0}
+.page .dev-source,.page .dev-kpis small{font-size:var(--fc-type-meta);color:#53634f}
 .page .fresh-search input{font-size:var(--fc-type-base)}
 .page .fresh-search-panel,.page .fresh-search-panel small{font-size:var(--fc-type-meta)}
 .karel-navigation .side-brand strong{font-size:16px}

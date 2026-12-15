@@ -1,0 +1,36 @@
+{# Fresh Kanban v1.0.0: one board per page, host passes normalized data. #}
+{% import 'library/fresh-dialog/v1/dialog.html' as fresh_dialog %}
+{% macro assets(version) %}
+<link rel="stylesheet" href="/static/library/fresh-dialog/v1/dialog.css?v={{ version }}">
+<link rel="stylesheet" href="/static/library/fresh-kanban/v1/kanban.css?v={{ version }}">
+<script defer src="/static/library/fresh-dialog/v1/dialog.js?v={{ version }}"></script>
+<script defer src="/static/library/fresh-kanban/v1/kanban.js?v={{ version }}"></script>
+{% endmacro %}
+{% macro render(lanes,source_id,can_move,can_refresh,source_name='Zdroj',item_name='Úkol') %}
+    <nav class="dev-lane-jump" aria-label="Přejít na sloupec"><label>Sloupec <select id="dev-lane-jump">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label></nav>
+    <div class="dev-kanban" id="dev-kanban" data-repository="{{ source_id }}" data-write="{{ '1' if can_move else '0' }}" data-refresh="{{ '1' if can_refresh else '0' }}" data-fresh-kanban aria-label="Kanban {{ source_name }}" style="--fresh-kanban-lanes:{{ lanes|length }}">
+      {% for lane in lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>
+        {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if can_move and i.movable else 'false' }}">
+          <div class="dev-card-meta"><small>#{{ i.number }}</small>{% if i.status_conflict %}<small class="dev-card-warning">Konflikt</small>{% elif i.state=='closed' %}<small class="dev-card-closed">Uzavřeno</small>{% endif %}</div>
+          <button type="button" class="dev-open-issue" title="{{ i.title }}" aria-label="Otevřít {{ item_name }} #{{ i.number }}: {{ i.title }}"><strong>{{ i.title }}</strong></button>
+          <small class="dev-card-assignees"{% if not i.assignees %} hidden{% endif %}>{{ (i.assignees or [])|join(', ') }}</small>
+        </article>{% endfor %}<p class="dev-empty"{% if lane['items'] %} hidden{% endif %}>Bez položek</p></section>{% endfor %}
+    </div>
+    {% call(part) fresh_dialog.shell('dev-issue-dialog','dev-dialog-heading') %}
+      {% if part=='header' %}<div><small id="dev-dialog-repo"></small><h2 id="dev-dialog-heading">Detail {{ item_name }}</h2></div><button type="button" class="dev-dialog-close fresh-dialog-close" aria-label="Zavřít detail">×</button>
+      {% elif part=='body' %}        <p id="dev-dialog-message" role="status" aria-live="polite"></p>
+        <div id="dev-dialog-data" hidden>
+          <div class="dev-dialog-meta"><div><small>Pracovní stav</small><strong id="dev-dialog-lane"></strong></div><div><small>Stav {{ item_name }}</small><strong id="dev-dialog-state"></strong></div><div><small>Řeší</small><span id="dev-dialog-assignees"></span></div><div><small>Release</small><span id="dev-dialog-milestone"></span></div><div><small>Štítky</small><span id="dev-dialog-labels"></span></div><div><small>Aktualizováno ve zdroji</small><span id="dev-dialog-updated"></span></div></div>
+          <form id="dev-dialog-move" class="dev-dialog-move" hidden><label>Pracovní stav<select class="dev-move" name="lane">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label><button class="btn primary small" type="submit">Uložit přesun</button></form>
+          <section><h3>Zadání</h3><div id="dev-dialog-body" class="dev-dialog-body"></div></section>
+          <form id="dev-dialog-edit" class="form-grid dev-dialog-edit" hidden>
+            <label>Název<input name="title" maxlength="250" required></label>
+            <label>Popis (Markdown)<textarea name="body" rows="9"></textarea></label>
+            <label>Stav {{ item_name }}<select name="state"><option value="open">Otevřené</option><option value="closed">Uzavřené (dokončeno)</option></select></label>
+            <input name="revision" type="hidden"><div class="dev-dialog-actions"><button class="btn primary small" type="submit">Uložit obsah do zdroje</button><button type="button" class="btn secondary small" id="dev-dialog-cancel-edit">Zrušit editaci</button></div>
+          </form>
+          <section><h3>Komentáře <small id="dev-dialog-comment-count"></small></h3><div id="dev-dialog-comments"></div></section>
+        </div>
+      {% elif part=='footer' %}<button type="button" class="btn secondary small" id="dev-dialog-edit-toggle" hidden>Upravit obsah</button><a id="dev-dialog-full-edit" class="btn secondary small" hidden>Všechna nastavení {{ item_name }}</a><a id="dev-dialog-github" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>{{ source_name }} ↗</a><button type="button" class="btn secondary small dev-dialog-close fresh-dialog-close">Zavřít</button>{% endif %}
+    {% endcall %}
+{% endmacro %}
