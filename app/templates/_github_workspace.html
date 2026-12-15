@@ -77,8 +77,10 @@
     {% else %}
     <div class="dev-board-toolbar"><label>Release <select id="dev-milestone-filter"><option value="">Všechny</option><option value="__none">Bez release</option>{% for m in gh_workspace.milestones %}<option value="{{ m.number }}">{{ m.title }}</option>{% endfor %}</select></label>
       {% if github_can_edit_issues %}<a class="btn primary small" href="/projects/{{ project.id }}/github/issues/new">Nové Issue</a>{% elif gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}/issues/new" target="_blank" rel="noopener noreferrer">Nové Issue na GitHubu ↗</a>{% endif %}</div>
-    <div class="dev-source">Pracovní stav ukládá Karel. Obsah a otevřenost Issue určuje GitHub. Přesun karty Issue neuzavírá.</div>
-    {% if not github_can_move %}<p class="dev-source">Kanban je pouze pro čtení.</p>{% endif %}
+    <div class="dev-source">Pracovní stav, obsah i otevřenost určuje GitHub. Přesun karty zapisuje štítek do GitHubu; samotné Issue se neuzavírá.</div>
+    {% if gh_workspace.legacy_pending %}<p role="alert">Čeká {{ gh_workspace.legacy_pending }} historických místních stavů na jednorázovou migraci. Kanban zobrazuje pouze GitHub.</p>{% endif %}
+    {% if gh_workspace.status_conflicts %}<p role="alert">{{ gh_workspace.status_conflicts }} Issues má rozporné pracovní štítky. Oprav je v editoru nebo na GitHubu.</p>{% endif %}
+    {% if not github_can_move %}<p class="dev-source">Kanban je pouze pro čtení; pro přesun je nutný povolený zápis Issues na GitHub.</p>{% endif %}
     <div class="dev-kanban" id="dev-kanban" data-repository="{{ gh_workspace.repo }}" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
       {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3>{{ lane.label }} <small>{{ lane['items']|length }}</small></h3>
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
@@ -89,7 +91,7 @@
             {% if i.labels %}<p><b>Štítky:</b> {{ i.labels|join(', ') }}</p>{% endif %}
             {% if i.updated_at %}<p><b>Aktualizace:</b> {{ i.updated_at[:10] }}</p>{% endif %}
             {% if github_can_move and i.movable %}<label>Přesunout do <select class="dev-move"><option value="">Vyber stav</option>{% for l in gh_workspace.lanes if l.key!=lane.key %}<option value="{{ l.key }}">{{ l.label }}</option>{% endfor %}</select></label>
-            {% elif github_can_move %}<p>Uzavřené Issue nelze přesouvat. Znovu jej otevři na GitHubu, pokud je potřeba další práce.</p>{% endif %}
+            {% elif i.status_conflict %}<p>Konflikt pracovních štítků: ponech právě jeden platný štítek v editoru.</p>{% elif github_can_move %}<p>Uzavřené Issue nelze přesouvat. Znovu jej otevři v editoru, pokud je potřeba další práce.</p>{% endif %}
             {% if github_can_edit_issues %}<a class="btn secondary small" href="/projects/{{ project.id }}/github/issues/{{ i.number }}/edit">Upravit Issue</a>{% endif %} <a href="{{ i.url }}" target="_blank" rel="noopener noreferrer">Otevřít celé Issue ↗</a>
           </div></details>
         </article>{% else %}<p class="dev-empty">Bez položek</p>{% endfor %}</section>{% endfor %}

@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.49'
+APP_VERSION = '2.0.50'
 
 
 PROJECT_SPEC_KINDS = {
@@ -639,7 +639,7 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                 issue_search=issue_search,issue_query=q,issue_state=state,issue_page=page,issue_csrf=token,
                 issue_previous="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page-1}),
                 issue_next="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page+1}),
-                github_can_move=bool(link and p.status!="archived" and can_edit_project(db,u,p)),
+                github_can_move=github_board_write_allowed(u,p,link) and can_edit_project(db,u,p),
                 github_can_edit_issues=github_board_write_allowed(u,p,link),
                 github_can_edit_docs=github_document_write_allowed(u,p,link),
                 github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
@@ -2086,11 +2086,11 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
 
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
-    """Local workflow only. Do not write to GitHub or create duplicate Tasks."""
+    """GitHub is authoritative; never accept a local-only transition."""
+    from .services import github_status, github_issue_editor as editor
+    from .services.github_snapshot_codec import encode_snapshot
     u=require_user(request,db)
     p=get_project_or_404(db,u,project_id,write=True)
-    if p.status=='archived':
-        return JSONResponse({"ok":False,"error":"Kanban nelze upravovat."},status_code=403)
     number=body.get("number")
     lane=body.get("lane")
     expected=body.get("expected")
@@ -2101,32 +2101,49 @@ def github_board_move(request:Request, project_id:int, body:dict, db:Session=Dep
                    .with_for_update().execution_options(populate_existing=True))
     if not link or repo.casefold()!=link.repository_full_name.casefold():
         return JSONResponse({"ok":False,"error":"Repozitář se změnil. Obnov stránku."},status_code=409)
+    if not github_board_write_allowed(u,p,link):
+        return JSONResponse({"ok":False,"error":"Zápis Issues na GitHub není povolen."},status_code=403)
     snap=decode_snapshot(link.snapshot_json)
-    if str(snap.get("repository") or "").casefold()!=link.repository_full_name.casefold():
+    if str(snap.get("repository") or "").casefold()!=repo.casefold():
         return JSONResponse({"ok":False,"error":"Repozitář není načten. Obnov data."},status_code=409)
     row=next((i for i in snap.get("issues",[]) if i.get("number")==number and i.get("state")=="open"),None)
-    if row is None:
-        return JSONResponse({"ok":False,"error":"Otevřené Issue není v aktuálním snímku. Obnov data."},status_code=409)
-    local=snap.get("local_kanban") or {}
-    if not isinstance(local,dict):
-        return JSONResponse({"ok":False,"error":"Neplatná lokální data Kanbanu."},status_code=409)
-    current=local.get(str(number),"backlog")
-    if current!=expected:
-        return JSONResponse({"ok":False,"error":"Stav se mezitím změnil. Obnov stránku."},status_code=409)
-    if current==lane:
-        return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane]})
+    if row is None or github_status.projection(row)!=(expected,False):
+        return JSONResponse({"ok":False,"error":"Snímek se změnil. Obnov data."},status_code=409)
     try:
-        from .services.github_snapshot_codec import encode_snapshot
-        snap["local_kanban"]=dict(local,**{str(number):lane})
-        link.snapshot_json=encode_snapshot(snap)
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            verified=github_status.move(reader,link.repository_full_name,number,settings.github_allowed_owners,expected,lane)
+    except GitHubSyncError as exc:
+        # A remote request may have partially succeeded; invalidate cache and
+        # let the next live refresh show the actual authoritative source.
+        link.last_synced_at=None
+        link.last_error=str(exc)[:350]
         link.updated_at=datetime.utcnow()
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="karel_issue_status_changed",
-                            detail=f"Issue #{number}: {current} -> {lane}"))
+        db.commit()
+        return JSONResponse({"ok":False,"error":str(exc)[:350]},status_code=409)
+    try:
+        for idx,item in enumerate(snap["issues"]):
+            if item.get("number")==number:
+                snap["issues"][idx]=editor._issue(verified)
+                if snap.get("overview_only"):snap["issues"][idx].pop("body_excerpt",None)
+                break
+        # This explicit confirmed change supersedes any previous local intent.
+        local=snap.get("local_kanban")
+        if isinstance(local,dict):
+            local.pop(str(number),None)
+            if not local:snap.pop("local_kanban",None)
+        link.snapshot_json=encode_snapshot(snap)
+        link.last_synced_at=None
+        link.last_error=None
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_issue_status_changed",
+                            detail=f"Issue #{number}: {expected} -> {lane}, verified on GitHub"))
         db.commit()
     except Exception:
         db.rollback()
-        return JSONResponse({"ok":False,"error":"Stav Kanbanu se nepodařilo uložit."},status_code=409)
-    return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane]})
+        return JSONResponse({"ok":True,"refresh_required":True,"message":"GitHub potvrdil změnu; místní přehled obnov."})
+    if expected!=lane:
+        integration_health.record("github_write","verified","Pracovní stav Issue potvrzen na GitHubu.")
+    return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane],"labels":editor._issue(verified)["labels"]})
 
 
 @app.post('/projects/{project_id}/github/board/refresh')

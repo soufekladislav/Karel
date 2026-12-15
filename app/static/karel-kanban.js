@@ -33,7 +33,7 @@
   }
   async function move(card,lane){
     if(busy||board.dataset.write!=="1"||!card||card.draggable!==true||!lane||card.closest(".dev-lane")===lane)return;
-    lock(true);notify("Ukládám pracovní stav v Karlovi…");
+    lock(true);notify("Ukládám pracovní stav na GitHub…");
     try{
       const data=await post("move",{number:Number(card.dataset.number),lane:lane.dataset.lane,expected:card.closest(".dev-lane").dataset.lane,repository:board.dataset.repository});
       if(data.refresh_required){notify(data.message);return;}
@@ -46,8 +46,8 @@
         select.replaceChildren(new Option("Vyber stav",""));
         board.querySelectorAll(".dev-lane").forEach(l=>{if(l!==lane)select.add(new Option(l.querySelector("h3").firstChild.textContent.trim(),l.dataset.lane));});
       }
-      applyFilter();notify("Karel uložil změnu: #"+card.dataset.number+" · "+data.status);
-    }catch(error){notify(error.message+" Karta zůstala na původním místě.");}
+      applyFilter();notify("GitHub potvrdil změnu: #"+card.dataset.number+" · "+data.status);
+    }catch(error){notify(error.message+" Obnov přehled, rozhoduje skutečný stav na GitHubu.");}
     finally{lock(false);}
   }
   board?.addEventListener("dragstart",e=>{

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 
 import httpx
+from .github_status import PREFIX, label_names
 
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 API_ROOT = "https://api.github.com"
@@ -99,7 +100,7 @@ def _issue(item):
         "updated_at": item.get("updated_at"),
         "created_at": item.get("created_at"),
         "closed_at": item.get("closed_at"),
-        "labels": [_short(x.get("name"), 50) for x in (item.get("labels") or [])[:12]],
+        "labels": list(dict.fromkeys([_short(n,50) for n in label_names(item.get("labels")) if not n.casefold().startswith(PREFIX)][:12] + [n for n in label_names(item.get("labels")) if n.casefold().startswith(PREFIX)])),
         "body_excerpt": _short(item.get("body"), 1400),
         "assignees": [_short(x.get("login"), 70) for x in (item.get("assignees") or [])[:12]],
         "milestone": _short((item.get("milestone") or {}).get("title"), 120),

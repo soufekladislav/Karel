@@ -17,8 +17,8 @@ def upsert_snapshot(db, project_id: int, user_id: int, snapshot: dict) -> GitHub
     if link is None:
         link = GitHubRepoLink(project_id=project_id, repository_full_name=repo)
         db.add(link)
-    # Karel owns only these local workflow values; remote refresh cannot
-    # overwrite them. Keep even cards omitted from a bounded source snapshot.
+    # Preserve the legacy 2.0.49 map for explicit one-time migration only.
+    # It never controls the new board projection.
     snapshot=dict(snapshot)
     snapshot.pop("local_kanban",None)
     if link.repository_full_name.casefold()==repo.casefold():
