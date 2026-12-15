@@ -60,6 +60,8 @@ def main():
             db.commit()
         # Simulated GitHub independent of DB, used by the real write/read-back route.
         remote={n:{"number":n,"title":"Testovací úkol "+str(n),"state":"open","body":"Podrobnosti testu","labels":[],"comments":1,"updated_at":"2026-12-15T10:00:00Z"} for n in range(1,21)}
+        remote[20]["state"]="closed"
+        source_snapshot["issues"][-1]["state"]="closed"
         definitions=set()
         class FakeGitHub:
             def __init__(self,**_):pass
@@ -124,6 +126,7 @@ def main():
                             page_errors.clear()
                             response=page.goto(origin+path,wait_until="domcontentloaded")
                             assert response and response.status==200, "HTTP "+str(response.status if response else "none")
+                            page.wait_for_load_state("networkidle")
                             assert page.locator("#karel-navigation").count()==1,"Duplicate/missing shared navigation"
                             assert page.locator("main.page").count()==1,"Missing page"
                             metrics=page.evaluate("""() => ({
@@ -188,7 +191,7 @@ def main():
                                 assert "Aktualizovaný úkol 1" in card.inner_text()
                                 page.locator(".dev-dialog-header .dev-dialog-close").click()
                                 assert not page.locator("#dev-issue-dialog").is_visible()
-                                assert page.locator("#dev-dialog-body").inner_text()=="","Detail retained after close"
+                                page.wait_for_function("()=>document.getElementById('dev-dialog-body').textContent===''")
                                 page.reload(wait_until="domcontentloaded")
                                 page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
                                 page.wait_for_load_state("networkidle")
@@ -210,6 +213,8 @@ def main():
                         except Exception as exc:
                             import traceback
                             errors.append(f"{w} {label}: {traceback.format_exc()}")
+                            print(errors[-1],flush=True)
+                            page.wait_for_load_state("networkidle")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
                     page.locator("#fresh-widget-chat-launcher").click()

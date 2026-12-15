@@ -10,7 +10,12 @@
   const editToggle=byId("dev-dialog-edit-toggle"),fullEdit=byId("dev-dialog-full-edit"),github=byId("dev-dialog-github");
   const base="/projects/"+source.dataset.project+"/github/board/";
   source.querySelectorAll("time[datetime]").forEach(el=>{const d=new Date(el.dateTime);if(!isNaN(d))el.textContent=new Intl.DateTimeFormat("cs-CZ",{dateStyle:"short",timeStyle:"short"}).format(d);});
-  let moving=null,busy=false,activeCard=null,activeIssue=null,detailRequest=null,requestId=0,dirty=false;
+  let moving=null,busy=false,activeCard=null,activeIssue=null,detailRequest=null,requestId=0,dirty=false,navigating=false;
+  // Do not let an in-flight automatic refresh interrupt a navigation.
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!e.defaultPrevented&&a&&a.origin===location.origin&&!a.target&&!a.hasAttribute('download')&&a.href.split('#')[0]!==location.href.split('#')[0]&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)navigating=true;});
+  document.addEventListener('submit',e=>{if(!e.defaultPrevented)navigating=true;});
+  window.addEventListener('pagehide',()=>{navigating=true;detailRequest?.abort();});
+  window.addEventListener('pageshow',()=>{navigating=false;});
   function notify(s){message.textContent=s;}
   function dialogNotify(s){if(detailMessage)detailMessage.textContent=s;}
   function lock(value,showBusy=true){
@@ -197,9 +202,9 @@
   board?.addEventListener("drop",e=>{const lane=e.target.closest(".dev-lane");if(!moving||!lane)return;e.preventDefault();const card=moving;moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));move(card,lane);});
   board?.addEventListener("dragend",()=>{moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));});
   async function refresh(force=false){
-    if(source.dataset.refresh!=="1"||busy||moving||dialog?.open||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
+    if(source.dataset.refresh!=="1"||navigating||busy||moving||dialog?.open||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
     lock(true,false);if(force||source.dataset.empty==="1")notify("Načítám GitHub data…");
-    try{const data=await post("refresh",{force});if(data.refreshed){location.reload();return;}notify(force?(data.message||"GitHub snímek byl nedávno obnoven."):"");}
+    try{const data=await post("refresh",{force});if(data.refreshed){if(!navigating&&!dialog?.open)location.reload();return;}notify(force?(data.message||"GitHub snímek byl nedávno obnoven."):"");}
     catch(error){notify("Synchronizace selhala: "+error.message);}
     finally{lock(false);}
   }

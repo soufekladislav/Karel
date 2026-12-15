@@ -2119,10 +2119,12 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
         if not link or link.repository_full_name!=repo:
             raise ValueError("Repozitář byl odpojen nebo změněn.")
         snapshot=decode_snapshot(link.snapshot_json)
+        cache_updated=False
         if str(snapshot.get('repository','')).casefold()==link.repository_full_name.casefold():
             for idx,row in enumerate(snapshot.get('issues',[])):
                 if row.get('number')==number:
                     snapshot['issues'][idx]=editor._issue(result)
+                    cache_updated=True
                     if snapshot.get("overview_only"):
                         snapshot["issues"][idx].pop("body_excerpt",None)
                         delta=int(result.get("state")=="open")-int(row.get("state")=="open")
@@ -2130,7 +2132,8 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
                         counts["open_issues"]=max(0,counts.get("open_issues",0)+delta)
                     break
             link.snapshot_json=encode_snapshot(snapshot)
-        link.last_synced_at=None
+        # Keep the last full sync time if the modal has just refreshed its verified row.
+        if not modal or not cache_updated:link.last_synced_at=None
         link.updated_at=datetime.utcnow()
         db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type='github_issue_updated',detail='GitHub Issue #'+str(number)+' verified'))
         db.commit()
