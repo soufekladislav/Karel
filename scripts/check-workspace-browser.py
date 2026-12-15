@@ -151,6 +151,10 @@ def main():
                                 assert page.locator("[data-fresh-copy=fresh-development-prompt]").is_visible()
                                 assert page.locator("#component-fresh-kanban").count()==1
                                 assert page.locator("#component-fresh-dialog").count()==1
+                                page.evaluate("document.documentElement.style.setProperty('--fc-font-family','monospace')")
+                                assert page.locator("body").evaluate("(e)=>getComputedStyle(e).fontFamily")=="monospace"
+                                assert page.locator("[data-fresh-copy=fresh-development-prompt]").evaluate("(e)=>getComputedStyle(e).fontFamily")=="monospace"
+                                page.evaluate("document.documentElement.style.removeProperty('--fc-font-family')")
                             if label=="github-tasks":
                                 assert page.locator("[data-fresh-kanban]").count()==1
                                 assert page.locator("script[src*='fresh-kanban/v1/kanban.js']").count()==1

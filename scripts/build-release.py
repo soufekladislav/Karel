@@ -31,7 +31,7 @@ def main():
     commit=git("rev-parse","HEAD").decode().strip()
     if git("diff","--name-only","HEAD").strip():raise ValueError("Build from clean tracked source")
     paths=sorted(p for p in git("ls-files","-z").decode().split("\0") if p and tracked(p))
-    mandatory={"app/main.py","app/templates/base.html","app/templates/_sidebar.html","app/static/workspace.css","app/static/karel-kanban.js","app/static/karel-fresh-chat.js","startup.py","passenger_wsgi.py","requirements.txt"}
+    mandatory={"app/main.py","app/templates/base.html","app/templates/_sidebar.html","app/static/workspace.css","app/static/karel-kanban.js","app/static/karel-fresh-chat.js","app/static/library/manifest.json","app/static/library/fresh-development/v1/prompt.txt","app/static/library/fresh-design/v1/tokens.css","app/static/library/fresh-dialog/v1/dialog.html","app/static/library/fresh-dialog/v1/dialog.js","app/static/library/fresh-dialog/v1/dialog.css","app/static/library/fresh-kanban/v1/kanban.html","app/static/library/fresh-kanban/v1/kanban.js","app/static/library/fresh-kanban/v1/kanban.css","startup.py","passenger_wsgi.py","requirements.txt"}
     if not mandatory.issubset(paths):raise ValueError("Runtime is incomplete")
     OUT.mkdir(exist_ok=True)
     archive=OUT/"karel.zip"
