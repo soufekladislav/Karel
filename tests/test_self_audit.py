@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from app.database import Base
 from app.models import User, Project, GitHubRepoLink
@@ -27,7 +27,7 @@ class SelfAuditTests(unittest.TestCase):
                 with patch.object(audit.integration_health,"summary",return_value=states):
                     row=audit.audit(db,"2.0.0-test")
                 self.assertEqual(row["database"],"verified")
-                link=db.scalar(__import__("sqlalchemy").select(GitHubRepoLink))
+                link=db.scalar(select(GitHubRepoLink))
                 link.snapshot_json=json.dumps({"repository":"demo/private","issues":[],"partial":{"projects":True}})
                 db.commit()
                 with patch.object(audit.integration_health,"summary",return_value=states):
