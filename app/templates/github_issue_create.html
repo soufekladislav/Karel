@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container fresh-clean">
+<header class="view-head"><div><h1>Nové Issue</h1><p>{{ project.name }} · {{ repo }}</p></div><a class="btn secondary" href="https://github.com/{{ repo }}/issues" target="_blank" rel="noopener noreferrer">GitHub ↗</a></header>
+{% if editor_error %}<p role="alert" class="project-alert error">{{ editor_error }} Rozepsané hodnoty zůstaly ve formuláři.</p>{% endif %}
+<section class="card"><form class="form-grid" method="post" action="/projects/{{ project.id }}/github/issues/new">
+<input type="hidden" name="token" value="{{ token }}">
+<label>Název<input name="title" value="{{ title }}" maxlength="250" required></label>
+<label>Popis (Markdown)<textarea name="body" rows="16" maxlength="65536">{{ body }}</textarea></label>
+<p class="muted">Issue vznikne přímo v repozitáři {{ repo }} a v Karlovi se objeví v Backlogu. Po vytvoření lze doplnit štítky, řešitele a milestone v editoru.</p>
+{% if not token %}<p>Než založíš nové Issue, ověř, zda předchozí požadavek na GitHubu nevznikl.</p>{% endif %}
+<div class="fresh-card-heading"><button class="btn primary" type="submit" {% if not token %}disabled{% endif %}>Vytvořit Issue na GitHubu</button><a class="btn secondary" href="/projects/{{ project.id }}?view=tasks">Zpět na úkoly</a></div>
+</form></section></div>
+{% endblock %}
