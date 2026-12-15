@@ -1,0 +1,438 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "canonical": {
+    "repository": "soufekladislav/Karel",
+    "path": "app/static/library"
+  },
+  "policy": "Canonical source only; host applications pin verified artifacts. Reference and host-adapter packages are not universally reusable.",
+  "components": [
+    {
+      "id": "fresh-development",
+      "title": "Fresh Development – vývojový standard",
+      "version": "1.0.0",
+      "category": "Standard / architektura a vývoj",
+      "status": "závazný standard · první adopce Karel",
+      "description": "Reuse first: jeden zdroj komponent, deklarativní skládání stránek, centrální design, verzování a ověřené změny. Povinný prompt pro vývoj.",
+      "tags": [
+        "vývojový standard",
+        "prompt",
+        "architektura",
+        "shortcode",
+        "komponenta",
+        "Codex"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-development/v1",
+      "source_label": "Fresh Library · kanonický standard",
+      "spec": "/static/library/fresh-development/v1/README.md",
+      "assets": [
+        {
+          "label": "Prompt",
+          "url": "/static/library/fresh-development/v1/prompt.txt"
+        }
+      ],
+      "directory": "fresh-development/v1",
+      "files": [
+        "fresh-development/v1/README.md",
+        "fresh-development/v1/copy.js",
+        "fresh-development/v1/prompt.txt"
+      ],
+      "kind": "standard",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-design",
+      "title": "Fresh Design – centrální designové tokeny",
+      "version": "1.0.0",
+      "category": "UI / design",
+      "status": "kanonický balíček · adopce Karel",
+      "description": "Jedna definice fontu, barev značky, typografických tokenů a základních poloměrů; host používá CSS proměnné.",
+      "tags": [
+        "design",
+        "tokeny",
+        "font",
+        "barevnost",
+        "CSS"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-design/v1",
+      "source_label": "Fresh Library · kanonické tokeny",
+      "spec": "/static/library/fresh-design/v1/README.md",
+      "assets": [
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-design/v1/tokens.css"
+        }
+      ],
+      "directory": "fresh-design/v1",
+      "files": [
+        "fresh-design/v1/README.md",
+        "fresh-design/v1/tokens.css"
+      ],
+      "kind": "component",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-search-filter",
+      "title": "Fresh Search Filter",
+      "version": "1.1.0",
+      "category": "UI / vyhledávání",
+      "status": "standard schválen · provozní přejímka čeká · distribuční přejímka hostů čeká",
+      "description": "Jednotné vyhledávání a filtrování přímo ve zdroji (IMAP, GitHub Issues, další API). Rychlé lokální návrhy, stránkování, počty ze zdroje, rozlišení neúplného snímku a přístupová práva.",
+      "tags": [
+        "search",
+        "filter",
+        "autocomplete",
+        "vyhledávání",
+        "filtrování",
+        "návrhy",
+        "JavaScript",
+        "CSS",
+        "Ema"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-search-filter/v1",
+      "source_label": "Fresh Library · verzovaný referenční balíček",
+      "spec": "/static/library/fresh-search-filter/v1/README.md",
+      "source_adapter": "GitHub Issues API",
+      "assets": [
+        {
+          "label": "JavaScript",
+          "url": "/static/library/fresh-search-filter/v1/search-filter.js"
+        },
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-search-filter/v1/search-filter.css"
+        }
+      ],
+      "directory": "fresh-search-filter/v1",
+      "files": [
+        "fresh-search-filter/v1/README.md",
+        "fresh-search-filter/v1/search-filter.css",
+        "fresh-search-filter/v1/search-filter.js"
+      ],
+      "kind": "component",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-operational-manifest",
+      "title": "Fresh provozní manifest",
+      "version": "1.0.0",
+      "category": "Standard / provoz a diagnostika",
+      "status": "standard schválen · implementace podle aplikace",
+      "description": "Centrální manifest AI Engine, skutečné provozní důkazy a chyby z aplikací, povinný proklik v superadminu.",
+      "tags": [
+        "manifest",
+        "diagnostika",
+        "provoz",
+        "errors",
+        "AI Engine",
+        "superadmin",
+        "health",
+        "monitoring"
+      ],
+      "source": "https://github.com/soufekladislav/AI---chat/blob/main/templates/admin_dashboard.html",
+      "source_label": "Fresh Chat · referenční superadmin",
+      "spec": "/static/library/fresh-operational-manifest/v1/README.md",
+      "assets": [],
+      "directory": "fresh-operational-manifest/v1",
+      "files": [
+        "fresh-operational-manifest/v1/README.md"
+      ],
+      "kind": "standard",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-automation",
+      "title": "Fresh Automation – automatizovaný provoz",
+      "version": "1.0.0",
+      "category": "Standard / provoz a automatizace",
+      "status": "standard schválen · implementace a provozní přejímka čeká",
+      "description": "Společné plánování úloh napříč aplikacemi a servery: řízení souběhu a kapacity, fronta, priority, jitter, ochrana interaktivního provozu, adaptivní dávkování a evidence běhů.",
+      "tags": [
+        "automatizace",
+        "automation",
+        "cron",
+        "scheduler",
+        "fronta",
+        "souběh",
+        "výkon",
+        "limity",
+        "EXON",
+        "monitoring",
+        "job",
+        "server"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/blob/main/app/static/library/fresh-automation/v1/README.md",
+      "source_label": "Karel · kanonický standard Fresh Automation",
+      "spec": "/static/library/fresh-automation/v1/README.md",
+      "assets": [],
+      "directory": "fresh-automation/v1",
+      "files": [
+        "fresh-automation/v1/README.md"
+      ],
+      "kind": "standard",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-widgets",
+      "title": "Fresh Widgets – Chat a zpětná vazba",
+      "version": "1.0.0",
+      "category": "UI / sdílené komponenty",
+      "status": "jedna referenční implementace · Karel a Ema · provozní přejímka čeká",
+      "description": "Sdílený plovoucí Fresh Chat s celo-výškovým drawerem, dynamickou šířkou a mobilním režimem; jednotný dialog zpětné vazby na všech přihlášených stránkách.",
+      "tags": [
+        "chat",
+        "feedback",
+        "zpětná vazba",
+        "drawer",
+        "komponenta",
+        "Ema",
+        "Karel",
+        "UX"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-widgets/v1",
+      "source_label": "Karel · kanonický balíček Fresh Widgets",
+      "spec": "/static/library/fresh-widgets/v1/README.md",
+      "assets": [
+        {
+          "label": "JavaScript",
+          "url": "/static/library/fresh-widgets/v1/widgets.js"
+        },
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-widgets/v1/widgets.css"
+        }
+      ],
+      "directory": "fresh-widgets/v1",
+      "files": [
+        "fresh-widgets/v1/README.md",
+        "fresh-widgets/v1/manifest.json",
+        "fresh-widgets/v1/widgets.css",
+        "fresh-widgets/v1/widgets.js"
+      ],
+      "kind": "component",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-chat-host",
+      "title": "Fresh Chat – připojení aplikace",
+      "version": "1.0.0",
+      "category": "Standard / integrace",
+      "status": "standard schválen · Ema a Karel · provozní přejímka dle aplikace",
+      "description": "Centrální chat, jednorázové párování, lokální ACL, grant, kontext, oddělené work API a účtování přes AI Engine.",
+      "tags": [
+        "Fresh Chat",
+        "connector",
+        "chat",
+        "párování",
+        "integrace",
+        "Ema",
+        "Karel",
+        "host"
+      ],
+      "source": "https://github.com/soufekladislav/Ema/blob/main/ema/fresh_integration.py",
+      "source_label": "Ema · referenční host",
+      "spec": "/static/library/fresh-chat-host/v1/README.md",
+      "assets": [],
+      "directory": "fresh-chat-host/v1",
+      "files": [
+        "fresh-chat-host/v1/README.md"
+      ],
+      "kind": "standard",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-typography",
+      "title": "Fresh Typography / UX",
+      "version": "1.2.0",
+      "category": "Standard / UX a design",
+      "status": "adaptér Karla · používá Fresh Design; ostatní hosté čekají",
+      "description": "Poppins, typografie, čitelné formuláře, přístupnost a UX menu: výška viewportu, správa dole, profil jako odkaz na účet.",
+      "tags": [
+        "UX",
+        "CSS",
+        "Poppins",
+        "typografie",
+        "písmo",
+        "design",
+        "Fresh Chat",
+        "accessibility"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-typography/v1",
+      "source_label": "Fresh Library · typografický adaptér",
+      "spec": "/static/library/fresh-typography/v1/README.md",
+      "assets": [
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-typography/v1/typography.css"
+        },
+        {
+          "label": "Menu UX CSS",
+          "url": "/static/library/fresh-typography/v1/menu.css"
+        }
+      ],
+      "directory": "fresh-typography/v1",
+      "files": [
+        "fresh-typography/v1/README.md",
+        "fresh-typography/v1/menu.css",
+        "fresh-typography/v1/typography.css"
+      ],
+      "kind": "host-adapter",
+      "dependencies": [
+        "fresh-design"
+      ]
+    },
+    {
+      "id": "fresh-form",
+      "title": "Fresh Form – editace a formuláře",
+      "version": "1.0.0",
+      "category": "Standard / UX a formuláře",
+      "status": "standard schválen · komponenta pro skryté vstupy · distribuční přejímka hostů čeká",
+      "description": "Jednotné formuláře, režim editace, validace, zachování rozepsaného obsahu, revize vzdálených dat a bezpečné zobrazení zadávaných hesel a klíčů.",
+      "tags": [
+        "formulář",
+        "editace",
+        "heslo",
+        "klíč",
+        "password",
+        "secret",
+        "UX",
+        "CSS",
+        "JavaScript"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-form/v1",
+      "source_label": "Fresh Library · verzovaný referenční balíček",
+      "spec": "/static/library/fresh-form/v1/README.md",
+      "assets": [
+        {
+          "label": "JavaScript",
+          "url": "/static/library/fresh-form/v1/form.js"
+        },
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-form/v1/form.css"
+        }
+      ],
+      "directory": "fresh-form/v1",
+      "files": [
+        "fresh-form/v1/README.md",
+        "fresh-form/v1/form.css",
+        "fresh-form/v1/form.js"
+      ],
+      "kind": "component",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-feedback",
+      "title": "Fresh Feedback – zpětná vazba",
+      "version": "1.1.0",
+      "category": "Standard / UX a integrace",
+      "status": "historická referenční implementace · používej Fresh Widgets",
+      "description": "Zákaznický dialog na všech přihlášených stránkách, náhled pouze v Superadminu, centrální editace a evidence v Karlovi. Pro nový frontend používej Fresh Widgets, nikoli tento historický JS/CSS.",
+      "tags": [
+        "feedback",
+        "zpětná vazba",
+        "chyba",
+        "nápad",
+        "Karel",
+        "Fresh Chat"
+      ],
+      "source": "https://github.com/soufekladislav/AI---chat/blob/main/frontend/src/main.tsx",
+      "source_label": "Fresh Chat · původní dialog",
+      "spec": "/static/library/fresh-feedback/v1/README.md",
+      "assets": [],
+      "directory": "fresh-feedback/v1",
+      "files": [
+        "fresh-feedback/v1/README.md",
+        "fresh-feedback/v1/feedback.css",
+        "fresh-feedback/v1/feedback.js"
+      ],
+      "kind": "reference",
+      "dependencies": []
+    },
+    {
+      "id": "fresh-dialog",
+      "title": "Fresh Dialog – univerzální dialog",
+      "version": "1.0.0",
+      "category": "UI / sdílené komponenty",
+      "status": "kanonický balíček · první adopce Karel",
+      "description": "Společný modal s hlavičkou, obsahem, patičkou, klávesnicí a životním cyklem bez vlastní doménové logiky.",
+      "tags": [
+        "dialog",
+        "komponenta",
+        "CSS",
+        "JavaScript"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-dialog/v1",
+      "source_label": "Fresh Library · kanonický balíček",
+      "spec": "/static/library/fresh-dialog/v1/README.md",
+      "assets": [
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-dialog/v1/dialog.css"
+        },
+        {
+          "label": "JavaScript",
+          "url": "/static/library/fresh-dialog/v1/dialog.js"
+        },
+        {
+          "label": "Jinja šablona",
+          "url": "/static/library/fresh-dialog/v1/dialog.html"
+        }
+      ],
+      "kind": "component",
+      "dependencies": [
+        "fresh-design"
+      ],
+      "directory": "fresh-dialog/v1",
+      "files": [
+        "fresh-dialog/v1/README.md",
+        "fresh-dialog/v1/dialog.css",
+        "fresh-dialog/v1/dialog.html",
+        "fresh-dialog/v1/dialog.js"
+      ]
+    },
+    {
+      "id": "fresh-kanban",
+      "title": "Fresh Kanban – nástěnka a karta úkolu",
+      "version": "1.0.0",
+      "category": "UI / sdílené komponenty",
+      "status": "kanonický balíček · první adopce Karel",
+      "description": "Deklarativní sloupce, kompaktní karty, živý detail, drag & drop a ověřené ukládání přes hostitelský datový adaptér.",
+      "tags": [
+        "kanban",
+        "komponenta",
+        "CSS",
+        "JavaScript"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-kanban/v1",
+      "source_label": "Fresh Library · kanonický balíček",
+      "spec": "/static/library/fresh-kanban/v1/README.md",
+      "assets": [
+        {
+          "label": "CSS",
+          "url": "/static/library/fresh-kanban/v1/kanban.css"
+        },
+        {
+          "label": "JavaScript",
+          "url": "/static/library/fresh-kanban/v1/kanban.js"
+        },
+        {
+          "label": "Jinja šablona",
+          "url": "/static/library/fresh-kanban/v1/kanban.html"
+        }
+      ],
+      "kind": "component",
+      "dependencies": [
+        "fresh-design",
+        "fresh-dialog"
+      ],
+      "directory": "fresh-kanban/v1",
+      "files": [
+        "fresh-kanban/v1/README.md",
+        "fresh-kanban/v1/kanban.css",
+        "fresh-kanban/v1/kanban.html",
+        "fresh-kanban/v1/kanban.js"
+      ]
+    }
+  ]
+}

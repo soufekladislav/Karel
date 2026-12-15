@@ -133,6 +133,7 @@ class FreshChatHostTests(unittest.TestCase):
         self.assertEqual(snap["open_tasks_count"],100)
         self.assertTrue(snap["github_snapshot_partial"])
         self.assertIn("reusable_components",snap)
+        self.assertIn("REUSE FIRST",snap["development_standard"])
 
     def test_bootstrap_returns_safe_specific_failure_and_revokes_session(self):
         request=SimpleNamespace(session={})

@@ -31,11 +31,13 @@ class LibraryCatalogTests(unittest.TestCase):
         admin=(root/"templates"/"admin.html").read_text(encoding="utf-8")
         base=(root/"templates"/"base.html").read_text(encoding="utf-8")
         typography=(root/"static"/"library"/"fresh-typography"/"v1"/"typography.css").read_text(encoding="utf-8")
+        tokens=(root/"static"/"library"/"fresh-design"/"v1"/"tokens.css").read_text(encoding="utf-8")
         self.assertIn('href="https://aiengine.freshcrackers.cz/admin/diagnostics"',admin)
         self.assertIn("Lokální technický manifest Karla",admin)
         self.assertIn("/static/library/fresh-typography/v1/typography.css",base)
-        self.assertIn("--fc-type-base:14px",typography)
-        self.assertIn("--fc-type-meta:12px",typography)
+        self.assertIn("--fc-type-base:14px",tokens)
+        self.assertIn("var(--fc-font-family)",typography)
+        self.assertIn("--fc-type-meta:12px",tokens)
 
     def test_automation_standard_is_searchable_and_registered(self):
         item=next(c for c in library_catalog.search_components("automatizace soubeh") if c["id"]=="fresh-automation")

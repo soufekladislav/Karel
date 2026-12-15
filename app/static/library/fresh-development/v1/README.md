@@ -25,3 +25,6 @@ Kanonický zdroj první etapy je Karel/app/static/library; katalog, prompt a man
 5. Karty, tabulky, oznámení, přílohy a účty.
 6. Převzetí knihovny ostatními hosty, CI kontroly shody a postupná migrace.
 Katalog výslovně odlišuje kanonický balíček, hostitelský adaptér, standard bez implementace a historický kód. Nepřepisuj funkční aplikaci plošně. Každou etapu ověř samostatně.
+
+## Distribuční nástroje v první etapě
+CI Karla sestavuje artefakt fresh-library (ZIP a manifest se SHA-256). Lokálně: python scripts/build-fresh-library.py. Host použije skript scripts/sync-fresh-library.py, povinně zadá očekávaný SHA-256 z ověřeného buildu a explicitní --component. Bez --apply pouze ověří/ukáže rozdíly; s --apply přenese jen vybrané balíčky a jejich závislosti do zadaného static/library. Referenční historické balíčky a hostitelské adaptéry se tímto automaticky nepřenášejí. Po instalaci host zapojí komponentu dle jejího kontraktu, spustí CI a přejímku. Není aktivován automatický produkční rollout mezi repozitáři.
