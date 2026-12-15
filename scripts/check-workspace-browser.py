@@ -164,7 +164,7 @@ def main():
                                 else:
                                     card.locator(".dev-open-issue").click()
                                     page.locator("#dev-dialog-data").wait_for(state="visible")
-                                    assert "Podrobnosti testu" in page.locator("#dev-dialog-body").inner_text()
+                                    assert page.locator("#dev-dialog-body").inner_text().strip()==remote[1]["body"]
                                     page.locator("#dev-dialog-move .dev-move").select_option(target)
                                     page.locator("#dev-dialog-move button").click()
                                     page.wait_for_function("()=>document.getElementById('dev-dialog-message').textContent.includes('potvrdil přesun')")
@@ -178,7 +178,7 @@ def main():
                                 assert page.locator("#dev-issue-dialog").is_visible()
                                 assert "Živý detail" in page.locator("#dev-dialog-body strong").inner_text()
                                 assert "Komentář ze zdroje" in page.locator("#dev-dialog-comments").inner_text()
-                                assert page.locator("#dev-dialog-lane").inner_text()=="K testování" if target=="testing" else "K nasazení"
+                                assert page.locator("#dev-dialog-lane").inner_text()==("K testování" if target=="testing" else "K nasazení")
                                 page.locator("#dev-dialog-edit-toggle").click()
                                 page.locator("#dev-dialog-edit input[name=title]").fill("Aktualizovaný úkol 1")
                                 page.locator("#dev-dialog-edit textarea").fill("Uloženo z dialogu")

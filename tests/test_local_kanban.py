@@ -73,6 +73,38 @@ class GitHubKanbanTests(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(lambda request:httpx.Response(204))) as client:
             self.assertIsNone(GitHubReader(token="test",client=client)._request("DELETE","/repos/demo/repo/issues/7/labels/old"))
 
+    def test_dialog_reads_live_without_persisting_body_and_checks_repository(self):
+        import json
+        self.remote.row.update(body="**Živý detail** <script>alert(1)</script>",comments=0)
+        self.remote.row["labels"].append({"name":"karel:status:testing"})
+        before=self.link.snapshot_json
+        with patch.object(main,"require_user",return_value=self.owner),patch.object(main,"GitHubReader",return_value=self.remote):
+            response=main.github_board_issue(None,self.project.id,7,"demo/repo",self.db)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers["cache-control"],"private, no-store")
+            issue=json.loads(response.body)["issue"]
+            self.assertEqual(issue["lane"],"testing")
+            self.assertTrue(issue["can_edit"])
+            self.assertIn("<strong>Živý detail</strong>",issue["body_html"])
+            self.assertNotIn("<script>",issue["body_html"])
+            self.assertEqual(issue["body"],self.remote.row["body"])
+            self.assertEqual(issue["comments"],[])
+            self.assertEqual(self.link.snapshot_json,before)
+            calls=len(self.remote.calls)
+            self.assertEqual(main.github_board_issue(None,self.project.id,7,"demo/other",self.db).status_code,409)
+            self.assertEqual(len(self.remote.calls),calls)
+
+    def test_dialog_reader_has_no_write_privilege(self):
+        import json
+        self.remote.row.update(body="GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz",comments=0)
+        with patch.object(main,"require_user",return_value=self.viewer),patch.object(main,"GitHubReader",return_value=self.remote) as reader:
+            issue=json.loads(main.github_board_issue(None,self.project.id,7,"demo/repo",self.db).body)["issue"]
+            self.assertFalse(issue["can_move"])
+            self.assertFalse(issue["can_edit"])
+            self.assertEqual(issue["revision"],"")
+            self.assertIn("[redacted]",issue["body"])
+            reader.assert_called_once_with(token="")
+
     def test_move_writes_remote_preserves_bug_and_refresh_obeys_external_change(self):
         self.assertEqual(workspace(self.link)["issues"][0]["lane"],"backlog")
         self.assertEqual(self.move().status_code,200)
