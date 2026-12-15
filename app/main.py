@@ -1979,7 +1979,7 @@ def github_issue_create_save(request:Request,project_id:int,token:str=Form(...),
     if not link or link.repository_full_name!=repo:raise HTTPException(409,"Repozitář se změnil.")
     detail="create:"+payload["nonce"]
     used=db.scalar(select(ProjectEvent.id).where(ProjectEvent.project_id==p.id,
-        ProjectEvent.event_type=="github_issue_create_intent",ProjectEvent.detail==detail).limit(1))
+        ProjectEvent.event_type=="github_issue_create_intent",ProjectEvent.detail==detail).limit(1).with_for_update())
     if used:raise HTTPException(409,"Tento formulář byl již odeslán. Zkontroluj Issues na GitHubu.")
     link_id=link.id
     db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_issue_create_intent",detail=detail))
@@ -2039,6 +2039,8 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
     from .services import github_issue_editor as editor
     from .services.github_snapshot_codec import encode_snapshot
     u,p,link=github_issue_editor_context(request,db,project_id,number)
+    repo=link.repository_full_name
+    link_id=link.id
     meta=None
     options=None
     try:
@@ -2046,20 +2048,21 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
             if milestone and not milestone.isdecimal():raise GitHubSyncError('Neplatný milestone.')
             meta=editor.metadata_values(labels,assignees,int(milestone) if milestone else None)
         with GitHubReader(token=settings.github_projects_write_token) as reader:
-            if meta is not None:options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
-            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
+            if meta is not None:options=editor.choices(reader,repo,settings.github_allowed_owners)
+            result=editor.save(reader,repo,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
     except GitHubSyncError as exc:
         return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
             issue={'title':title[:250],'body':body[:65536],'state':state,**(meta or {})},number=number,revision=revision,options=options,
-            source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
+            source_url='https://github.com/'+repo+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
     # GitHub is authoritative; cache update is best effort, not a second Issue.
     notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
-    integration_health.record('github_write','verified','Uložení a čtení Issue potvrzeno.')
+    if editor.revision(result)!=revision:
+        integration_health.record('github_write','verified','Uložení a čtení Issue potvrzeno.')
     try:
-        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link.id)
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
                        .with_for_update().execution_options(populate_existing=True))
-        if not link:
-            raise ValueError("Repozitář byl odpojen.")
+        if not link or link.repository_full_name!=repo:
+            raise ValueError("Repozitář byl odpojen nebo změněn.")
         snapshot=decode_snapshot(link.snapshot_json)
         if str(snapshot.get('repository','')).casefold()==link.repository_full_name.casefold():
             for idx,row in enumerate(snapshot.get('issues',[])):
@@ -2141,18 +2144,31 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
         return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
     private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
     repo=link.repository_full_name
+    link_id=link.id
+    previous_updated=link.updated_at
     try:
         allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
         with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
             snap=reader.snapshot(repo,allowed,overview_mode=True)
         if snap.get("private") and not private_mode:
             raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
+        db.rollback()
+        current=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if not current or current.repository_full_name!=repo or current.updated_at!=previous_updated:
+            db.rollback()
+            return JSONResponse({"ok":True,"refreshed":False,"message":"Projekt se mezitím změnil. Obnov stránku."})
         saved=upsert_snapshot(db,p.id,u.id,snap)
         return JSONResponse({"ok":True,"refreshed":True,"partial":github_workspace(saved)["partial"]})
     except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
         db.rollback()
-        link.last_error=str(exc)[:350]
-        db.commit()
+        current=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if current and current.repository_full_name==repo and current.updated_at==previous_updated:
+            current.last_error=str(exc)[:350]
+            current.updated_at=datetime.utcnow()
+            db.commit()
+        else:db.rollback()
         return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
 
 
