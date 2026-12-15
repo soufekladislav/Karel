@@ -91,7 +91,7 @@ class ProjectSchedulePilotTests(unittest.TestCase):
             "Karle, sestav harmonogram projektu s konkrétními termíny."))
         self.assertFalse(is_schedule_request("Jaké jsou otevřené Issues?"))
 
-    def test_pipeline_still_displays_draft_if_exon_omits_docs_directory(self):
+    def test_pipeline_does_not_invent_draft_if_exon_omits_docs_directory(self):
         from app.services import project_timeline
         with patch.object(project_timeline, "DRAFT_PATH",
                           Path("/nonexistent-karel-schedule-folder/schedule.md")):
@@ -99,10 +99,8 @@ class ProjectSchedulePilotTests(unittest.TestCase):
                 self.db, self.project, is_admin=True,
                 linked_repo=REPO)
         self.assertFalse(result["approved"])
-        self.assertEqual(result["source"], "bundled_draft")
-        self.assertEqual(len(result["items"]), 7)
-        self.assertEqual(result["items"][0]["id"], "M0")
-        self.assertEqual(result["items"][-1]["due_date"], "2027-01-29")
+        self.assertEqual(result["source"], "none")
+        self.assertEqual(result["items"], [])
         self.assertEqual(result["overdue"], 0)
 
     def test_live_github_to_user_approval_to_pipeline(self):

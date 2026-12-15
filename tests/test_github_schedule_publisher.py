@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -17,7 +18,7 @@ from app.services.github_schedule_publisher import (
     latest_sync_status, publish_approved_schedule, sync_after_approved_action,
 )
 from app.services.project_timeline import (
-    BUNDLED_KAREL_SCHEDULE, parse_checked_in_schedule,
+    parse_checked_in_schedule,
 )
 
 
@@ -68,7 +69,7 @@ class GitHubSchedulePublishingTests(unittest.TestCase):
         self.db.add(self.user); self.db.flush()
         self.project = Project(name="Karel", owner_id=self.user.id)
         self.db.add(self.project); self.db.flush()
-        self.milestones = parse_checked_in_schedule(BUNDLED_KAREL_SCHEDULE)
+        self.milestones = parse_checked_in_schedule((Path(__file__).resolve().parent/'fixtures'/'project_schedule_2026-11-20.md').read_text(encoding='utf-8'))
         self.db.add(ProjectMemory(
             project_id=self.project.id, kind="project_schedule",
             title="Schválený harmonogram v1", verified=True,

@@ -55,8 +55,8 @@ class AssistantFlowTests(unittest.TestCase):
         self.assertNotIn("Cizí důvěrný úkol",tasks["context"])
         self.assertNotIn("SECRET_WRITE_KEY_SHOULD_NEVER_LEAK",tasks["context"])
         plan = screen_evidence(self.db,self.project,self.user,"development")
-        self.assertIn("M4",plan["context"])
-        self.assertIn("2027-01-15",plan["context"])
+        self.assertIn("nemá schválená datumovaná data",plan["context"])
+        self.assertNotIn("2027-01-15",plan["context"])
         self.assertIn("Pipeline",plan["label"])
         self.assertEqual(clean_screen("not_real_screen"),"chat")
 
