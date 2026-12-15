@@ -2023,7 +2023,7 @@ def github_dialog_payload(row,repo,can_edit):
     lane,conflict=github_status.projection(row)
     data=editor.fields(row)
     if not can_edit:data["body"]=_scrub_document(data["body"])
-    return dict(data,number=row["number"],lane=lane,status_conflict=conflict,
+    return dict(data,body_html=render_message_text(data["body"]),number=row["number"],lane=lane,status_conflict=conflict,
                 lane_label=dict(GITHUB_LANES)[lane],repository=repo,
                 can_edit=can_edit,can_move=can_edit and row.get("state")=="open" and not conflict,
                 revision=editor.revision(row) if can_edit else "",

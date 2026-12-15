@@ -118,3 +118,5 @@ body{overflow:visible}
 #dev-dialog-message:empty{display:none}
 @media(max-width:1200px){.dev-lane-jump{display:block}}
 @media(max-width:767px){.karel-kanban-view .dev-kanban{grid-template-columns:repeat(6,220px)}.dev-issue-dialog{max-width:calc(100vw - 16px);width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:12px}.dev-dialog-header,.dev-dialog-footer,.dev-dialog-content{padding:12px}.dev-dialog-meta{grid-template-columns:1fr 1fr}.dev-dialog-footer{justify-content:flex-start}.dev-dialog-header h2{font-size:16px}}
+
+.dev-dialog-body{white-space:normal}.dev-dialog-body pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f0;padding:10px;border-radius:6px}.dev-dialog-body p{margin:0 0 8px}.dev-dialog-body ul{padding-left:22px}.dev-dialog-body h3,.dev-dialog-body h4{margin:12px 0 6px}
