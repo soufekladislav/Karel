@@ -1,0 +1,2 @@
+# Fresh Dialog v1.0.0
+Native accessible modal shell. Jinja import library/fresh-dialog/v1/dialog.html as fresh_dialog, then call(part) fresh_dialog.shell(dialog_id,heading_id) with header/body/footer slots. Load dialog.css and dialog.js once. Bind FreshDialog.bind(dialog,{canClose,onClose}); returned open/close methods handle native modal and Escape. Close buttons use .fresh-dialog-close. Host provides content, async loading, ACL, dirty-state check and cleanup. No remote API, storage or secret belongs here. Karel Kanban is first consumer. One DOM id per instance.

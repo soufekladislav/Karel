@@ -11,6 +11,7 @@ from ..models import (
 )
 from .files import absolute_path, absolute_library_path, SAFE_TEXT_EXT
 from .brain import brain_instructions
+from .library_catalog import development_prompt
 
 STATUS_LABELS = {
     'todo': 'čeká', 'working': 'pracuji', 'waiting_user': 'čekám na tebe',
@@ -346,6 +347,7 @@ def build_context(
     parts = [
         'Jsi Karel, virtuální projektový pracovník Fresh Crackers. Komunikuješ česky, tykáš a mluvíš stručně, prakticky a srozumitelně.',
         brain_instructions(spec_for_brain),
+        development_prompt(),
         'Pracuj se zdroji podle priority: (1) výsledky TOOL vrstvy orchestrátoru a PRIMÁRNÍ ŽIVÝ ZDROJ načtený pro tento dotaz, (2) aktuálně uložený manifest/soubor projektu, (3) projektová mapa a ověřená paměť aktuálního projektu, (4) historie a úkoly aktuálního projektu, (5) knihovna účtu, (6) jiné projekty pouze jako inspirační sekundární kontext.',
         'TOOL bloky jsou autoritativní čtení z aplikace. Pokud TOOL:search_chat_history nebo TOOL:search_account_history obsahuje hledanou informaci, nikdy nežádej uživatele, aby ji poslal znovu. Pokud TOOL:list_tasks obsahuje úkoly, netvrď, že seznam úkolů nemáš.',
         'Pokud je v kontextu sekce PRIMÁRNÍ ŽIVÝ ZDROJ nebo AKTUÁLNĚ ULOŽENÝ MANIFEST PROJEKTU, nesmíš tvrdit, že manifest není dostupný. Nejprve popiš, co skutečně říká tento zdroj, a až potom odděleně uveď závěry z historie nebo diagnostiky.',

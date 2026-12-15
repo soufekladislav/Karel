@@ -5,6 +5,9 @@ Tento soubor určuje pravidla pro AI coding agenty/Codex, nikoli hotovou impleme
 ## Poslání
 Karel je **projektový manažer/orchestrátor**, ne autonomní programátor. Zachovat fungující projektový chat, sedm etap, schvalování zápisů, souborovou analýzu, knihovnu a Fresh AI Engine. Nerealizovat nahodilé UI rozšíření bez vazby na schválený Issue a akceptační test.
 
+## Závazný Fresh Development Standard
+Před jakýmkoli vývojem přečti a dodržuj [vývojový standard](app/static/library/fresh-development/v1/README.md), [prompt](app/static/library/fresh-development/v1/prompt.txt) a [manifest](app/static/library/manifest.json). REUSE FIRST: komponenta vzniká jednou v kanonické Fresh Library; stránky ji pouze skládají. Nepřepisuj sdílenou komponentu lokálními kopiemi nebo CSS výjimkami. GitHub zůstává jediným zdrojem pravdy pro pracovní stavy. Změna společné komponenty vyžaduje verzi, manifest, regresní testy a ověřenou distribuci.
+
 ## Před každým úkolem
 1. Přečti pouze konkrétní Issue a relevantní docs/PRODUCT_SPECIFICATION.md, docs/ARCHITECTURE_AND_SYNCHRONIZATION.md a docs/IMPLEMENTATION_PLAN.md.
 2. Ověř skutečný HEAD, související soubory a závislosti; nepředpokládej, že release dokument = běžící produkce.

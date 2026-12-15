@@ -146,7 +146,19 @@ def main():
                                 assert page.evaluate("window.scrollY")>0,"Document does not scroll"
                                 assert page.locator(".dev-document h3").count()>0,"Markdown headings not rendered"
                                 page.screenshot(path=str(output/f"{w}-docs.png"))
+                            if label=="library":
+                                assert "REUSE FIRST" in page.locator("#fresh-development-prompt").input_value()
+                                assert page.locator("[data-fresh-copy=fresh-development-prompt]").is_visible()
+                                assert page.locator("#component-fresh-kanban").count()==1
+                                assert page.locator("#component-fresh-dialog").count()==1
+                                page.evaluate("document.documentElement.style.setProperty('--fc-font-family','monospace')")
+                                assert page.locator("body").evaluate("(e)=>getComputedStyle(e).fontFamily")=="monospace"
+                                assert page.locator("[data-fresh-copy=fresh-development-prompt]").evaluate("(e)=>getComputedStyle(e).fontFamily")=="monospace"
+                                page.evaluate("document.documentElement.style.removeProperty('--fc-font-family')")
                             if label=="github-tasks":
+                                assert page.locator("[data-fresh-kanban]").count()==1
+                                assert page.locator("script[src*='fresh-kanban/v1/kanban.js']").count()==1
+                                assert page.locator("script[src*='fresh-dialog/v1/dialog.js']").count()==1
                                 assert page.locator("input[type=search][name=q]").bounding_box()["width"]>=120,"Collapsed search input"
                                 assert page.locator(".dev-lane").count()==6,"Missing sixth lane"
                                 assert page.locator(".dev-lane[data-lane=done] h3").inner_text().startswith("Hotovo")

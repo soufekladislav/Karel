@@ -4,104 +4,20 @@ The catalogue is not an installer. External sources are links, not vetted code.
 Account library entries remain private and are searched only for their owner.
 """
 import unicodedata
+import json
+from pathlib import Path
 from urllib.parse import urlencode
 
-BUILTIN_COMPONENTS = (
-    {
-        "id": "fresh-search-filter",
-        "title": "Fresh Search Filter",
-        "version": "1.1.0",
-        "category": "UI / vyhledávání",
-        "status": "standard schválen · provozní přejímka čeká",
-        "description": "Jednotné vyhledávání a filtrování přímo ve zdroji (IMAP, GitHub Issues, další API). Rychlé lokální návrhy, stránkování, počty ze zdroje, rozlišení neúplného snímku a přístupová práva.",
-        "tags": ("search", "filter", "autocomplete", "vyhledávání", "filtrování", "návrhy", "JavaScript", "CSS", "Ema"),
-        "source": "https://github.com/soufekladislav/Ema/pull/122",
-        "source_label": "Ema PR #122",
-        "spec": "/static/library/fresh-search-filter/v1/README.md",
-        "source_adapter": "GitHub Issues API",
-        "assets": (
-            {"label": "JavaScript", "url": "/static/library/fresh-search-filter/v1/search-filter.js"},
-            {"label": "CSS", "url": "/static/library/fresh-search-filter/v1/search-filter.css"},
-        ),
-    },
-    {
-        "id":"fresh-operational-manifest","title":"Fresh provozní manifest","version":"1.0.0",
-        "category":"Standard / provoz a diagnostika",
-        "status":"standard schválen · implementace podle aplikace",
-        "description":"Centrální manifest AI Engine, skutečné provozní důkazy a chyby z aplikací, povinný proklik v superadminu.",
-        "tags":("manifest","diagnostika","provoz","errors","AI Engine","superadmin","health","monitoring"),
-        "source":"https://github.com/soufekladislav/AI---chat/blob/main/templates/admin_dashboard.html",
-        "source_label":"Fresh Chat · referenční superadmin",
-        "spec":"/static/library/fresh-operational-manifest/v1/README.md",
-        "assets":(),
-    },
-    {
-        "id":"fresh-automation","title":"Fresh Automation – automatizovaný provoz","version":"1.0.0",
-        "category":"Standard / provoz a automatizace",
-        "status":"standard schválen · implementace a provozní přejímka čeká",
-        "description":"Společné plánování úloh napříč aplikacemi a servery: řízení souběhu a kapacity, fronta, priority, jitter, ochrana interaktivního provozu, adaptivní dávkování a evidence běhů.",
-        "tags":("automatizace","automation","cron","scheduler","fronta","souběh","výkon","limity","EXON","monitoring","job","server"),
-        "source":"https://github.com/soufekladislav/Karel/blob/main/app/static/library/fresh-automation/v1/README.md",
-        "source_label":"Karel · kanonický standard Fresh Automation",
-        "spec":"/static/library/fresh-automation/v1/README.md",
-        "assets":(),
-    },
-    {
-        "id":"fresh-widgets","title":"Fresh Widgets – Chat a zpětná vazba","version":"1.0.0",
-        "category":"UI / sdílené komponenty",
-        "status":"jedna referenční implementace · Karel a Ema · provozní přejímka čeká",
-        "description":"Sdílený plovoucí Fresh Chat s celo-výškovým drawerem, dynamickou šířkou a mobilním režimem; jednotný dialog zpětné vazby na všech přihlášených stránkách.",
-        "tags":("chat","feedback","zpětná vazba","drawer","komponenta","Ema","Karel","UX"),
-        "source":"https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-widgets/v1",
-        "source_label":"Karel · kanonický balíček Fresh Widgets",
-        "spec":"/static/library/fresh-widgets/v1/README.md",
-        "assets":({"label":"JavaScript","url":"/static/library/fresh-widgets/v1/widgets.js"},{"label":"CSS","url":"/static/library/fresh-widgets/v1/widgets.css"}),
-    },
-    {
-        "id":"fresh-chat-host","title":"Fresh Chat – připojení aplikace","version":"1.0.0",
-        "category":"Standard / integrace",
-        "status":"standard schválen · Ema a Karel · provozní přejímka dle aplikace",
-        "description":"Centrální chat, jednorázové párování, lokální ACL, grant, kontext, oddělené work API a účtování přes AI Engine.",
-        "tags":("Fresh Chat","connector","chat","párování","integrace","Ema","Karel","host"),
-        "source":"https://github.com/soufekladislav/Ema/blob/main/ema/fresh_integration.py",
-        "source_label":"Ema · referenční host",
-        "spec":"/static/library/fresh-chat-host/v1/README.md",
-        "assets":(),
-    },
-    {
-        "id":"fresh-typography","title":"Fresh Typography / UX","version":"1.1.0",
-        "category":"Standard / UX a design",
-        "status":"referenční styl Fresh Chat · adaptér Karel",
-        "description":"Poppins, typografie, čitelné formuláře, přístupnost a UX menu: výška viewportu, správa dole, profil jako odkaz na účet.",
-        "tags":("UX","CSS","Poppins","typografie","písmo","design","Fresh Chat","accessibility"),
-        "source":"https://github.com/soufekladislav/AI---chat/blob/main/static/account.css",
-        "source_label":"Fresh Chat · account.css",
-        "spec":"/static/library/fresh-typography/v1/README.md",
-        "assets":({"label":"CSS","url":"/static/library/fresh-typography/v1/typography.css"},{"label":"Menu UX CSS","url":"/static/library/fresh-typography/v1/menu.css"},),
-    },
-    {
-        "id":"fresh-form","title":"Fresh Form – editace a formuláře","version":"1.0.0",
-        "category":"Standard / UX a formuláře",
-        "status":"standard schválen · komponenta pro skryté vstupy",
-        "description":"Jednotné formuláře, režim editace, validace, zachování rozepsaného obsahu, revize vzdálených dat a bezpečné zobrazení zadávaných hesel a klíčů.",
-        "tags":("formulář","editace","heslo","klíč","password","secret","UX","CSS","JavaScript"),
-        "source":"https://github.com/soufekladislav/Karel",
-        "source_label":"Karel · Fresh Form",
-        "spec":"/static/library/fresh-form/v1/README.md",
-        "assets":({"label":"JavaScript","url":"/static/library/fresh-form/v1/form.js"},{"label":"CSS","url":"/static/library/fresh-form/v1/form.css"}),
-    },
-    {
-        "id":"fresh-feedback","title":"Fresh Feedback – zpětná vazba","version":"1.1.0",
-        "category":"Standard / UX a integrace",
-        "status":"standard v1.1 · adaptér Ema · ostatní aplikace k revizi",
-        "description":"Zákaznický dialog na všech přihlášených stránkách, náhled pouze v Superadminu, centrální editace a evidence v Karlovi.",
-        "tags":("feedback","zpětná vazba","chyba","nápad","Karel","Fresh Chat"),
-        "source":"https://github.com/soufekladislav/AI---chat/blob/main/frontend/src/main.tsx",
-        "source_label":"Fresh Chat · původní dialog",
-        "spec":"/static/library/fresh-feedback/v1/README.md",
-        "assets":({"label":"JavaScript","url":"/static/library/fresh-feedback/v1/feedback.js"},{"label":"CSS","url":"/static/library/fresh-feedback/v1/feedback.css"}),
-    },
-)
+LIBRARY_ROOT = Path(__file__).resolve().parents[1] / 'static' / 'library'
+DEVELOPMENT_ROOT = LIBRARY_ROOT / 'fresh-development' / 'v1'
+
+def development_prompt():
+    return (DEVELOPMENT_ROOT / 'prompt.txt').read_text(encoding='utf-8').strip()
+
+def development_standard():
+    return (DEVELOPMENT_ROOT / 'README.md').read_text(encoding='utf-8').strip()
+
+BUILTIN_COMPONENTS = tuple(json.loads((LIBRARY_ROOT / "manifest.json").read_text(encoding="utf-8"))["components"])
 DISCOVERY_SOURCES = (
     {"title": "GitHub Topics · Python", "url": "https://github.com/topics/python", "description": "Repozitáře a knihovny podle tématu."},
     {"title": "Awesome Python", "url": "https://github.com/vinta/awesome-python", "description": "Kurátorovaný seznam knihoven a nástrojů."},

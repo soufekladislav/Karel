@@ -1,3 +1,4 @@
+{% import 'library/fresh-kanban/v1/kanban.html' as fresh_kanban %}
 <div class="content-view fresh-clean karel-dev-workspace{% if view=='tasks' and not issue_search %} karel-kanban-view{% endif %}">
   <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Release','releases':'Release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
   {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{% endif %}</header>
@@ -7,6 +8,7 @@
   </div>
   {% if gh_workspace.overview_only %}<small class="dev-source">Pracovní přehled · úplné detaily a starší historie se načítají z GitHubu při otevření nebo hledání.</small>{% endif %}
   <p id="dev-board-message" role="status" aria-live="polite"></p>
+  {{ fresh_kanban.assets(app_version|default('unknown')) }}
   <script src="/static/karel-kanban.js?v={{ app_version|default('unknown') }}" defer></script>
   {% if view == 'development' %}
     <div class="dev-kpis">
@@ -81,35 +83,8 @@
     {% if gh_workspace.legacy_pending %}<p role="alert">Čeká {{ gh_workspace.legacy_pending }} historických místních stavů na jednorázovou migraci. Kanban zobrazuje pouze GitHub.</p>{% endif %}
     {% if gh_workspace.status_conflicts %}<p role="alert">{{ gh_workspace.status_conflicts }} Issues má rozporné pracovní štítky. Oprav je v editoru nebo na GitHubu.</p>{% endif %}
     {% if not github_can_move %}<p class="dev-source">Kanban je pouze pro čtení; pro přesun je nutný povolený zápis Issues na GitHub.</p>{% endif %}
-    <nav class="dev-lane-jump" aria-label="Přejít na sloupec"><label>Sloupec <select id="dev-lane-jump">{% for lane in gh_workspace.lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label></nav>
-    <div class="dev-kanban" id="dev-kanban" data-repository="{{ gh_workspace.repo }}" data-project="{{ project.id }}" data-write="{{ '1' if github_can_move else '0' }}" data-refresh="{{ '1' if github_can_refresh else '0' }}" aria-label="Kanban GitHub Issues">
-      {% for lane in gh_workspace.lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>
-        {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if github_can_move and i.movable else 'false' }}">
-          <div class="dev-card-meta"><small>#{{ i.number }}</small>{% if i.status_conflict %}<small class="dev-card-warning">Konflikt</small>{% elif i.state=='closed' %}<small class="dev-card-closed">Uzavřeno</small>{% endif %}</div>
-          <button type="button" class="dev-open-issue" title="{{ i.title }}" aria-label="Otevřít Issue #{{ i.number }}: {{ i.title }}"><strong>{{ i.title }}</strong></button>
-          <small class="dev-card-assignees"{% if not i.assignees %} hidden{% endif %}>{{ (i.assignees or [])|join(', ') }}</small>
-        </article>{% endfor %}<p class="dev-empty"{% if lane['items'] %} hidden{% endif %}>Bez položek</p></section>{% endfor %}
-    </div>
+    {{ fresh_kanban.render(gh_workspace.lanes,gh_workspace.repo,github_can_move,github_can_refresh,'GitHub','Issue') }}
     {% if gh_workspace.overview_only %}<p class="dev-source">Hotovo obsahuje poslední načtené uzavřené Issues. <a href="/projects/{{ project.id }}?view=tasks&amp;state=closed">Vyhledat starší uzavřené úkoly</a>.</p>{% endif %}
-    <dialog id="dev-issue-dialog" class="dev-issue-dialog" aria-labelledby="dev-dialog-heading">
-      <header class="dev-dialog-header"><div><small id="dev-dialog-repo"></small><h2 id="dev-dialog-heading">Detail Issue</h2></div><button type="button" class="dev-dialog-close" aria-label="Zavřít detail">×</button></header>
-      <div class="dev-dialog-content">
-        <p id="dev-dialog-message" role="status" aria-live="polite"></p>
-        <div id="dev-dialog-data" hidden>
-          <div class="dev-dialog-meta"><div><small>Pracovní stav</small><strong id="dev-dialog-lane"></strong></div><div><small>Stav Issue</small><strong id="dev-dialog-state"></strong></div><div><small>Řeší</small><span id="dev-dialog-assignees"></span></div><div><small>Release</small><span id="dev-dialog-milestone"></span></div><div><small>Štítky</small><span id="dev-dialog-labels"></span></div><div><small>Aktualizováno na GitHubu</small><span id="dev-dialog-updated"></span></div></div>
-          <form id="dev-dialog-move" class="dev-dialog-move" hidden><label>Pracovní stav<select class="dev-move" name="lane">{% for lane in gh_workspace.lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label><button class="btn primary small" type="submit">Uložit přesun</button></form>
-          <section><h3>Zadání</h3><div id="dev-dialog-body" class="dev-dialog-body"></div></section>
-          <form id="dev-dialog-edit" class="form-grid dev-dialog-edit" hidden>
-            <label>Název<input name="title" maxlength="250" required></label>
-            <label>Popis (Markdown)<textarea name="body" rows="9"></textarea></label>
-            <label>Stav Issue<select name="state"><option value="open">Otevřené</option><option value="closed">Uzavřené (dokončeno)</option></select></label>
-            <input name="revision" type="hidden"><div class="dev-dialog-actions"><button class="btn primary small" type="submit">Uložit obsah na GitHub</button><button type="button" class="btn secondary small" id="dev-dialog-cancel-edit">Zrušit editaci</button></div>
-          </form>
-          <section><h3>Komentáře <small id="dev-dialog-comment-count"></small></h3><div id="dev-dialog-comments"></div></section>
-        </div>
-      </div>
-      <footer class="dev-dialog-footer"><button type="button" class="btn secondary small" id="dev-dialog-edit-toggle" hidden>Upravit obsah</button><a id="dev-dialog-full-edit" class="btn secondary small" hidden>Všechna nastavení Issue</a><a id="dev-dialog-github" class="btn secondary small" target="_blank" rel="noopener noreferrer" hidden>GitHub ↗</a><button type="button" class="btn secondary small dev-dialog-close">Zavřít</button></footer>
-    </dialog>
     {% endif %}
   {% else %}
     <div class="dev-kpis"><div><small>Produkce · nasazený build</small><strong>Neověřeno</strong></div><div><small>Staging · testovaný build</small><strong>Neověřeno</strong></div></div>

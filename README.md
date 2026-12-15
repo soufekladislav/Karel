@@ -1,5 +1,7 @@
 # Karel – projektový manažer a orchestrátor vývoje
 
+> **Fresh Library – závazný vývojový standard:** [standard](app/static/library/fresh-development/v1/README.md), [prompt](app/static/library/fresh-development/v1/prompt.txt), [manifest](app/static/library/manifest.json). Každý vývoj začíná knihovnou, ne duplikací komponent.
+
 > **Aktuální standard 2.0.50:** [GitHub Issues jako jediný zdroj pravdy](docs/GITHUB_ISSUE_WORKFLOW.md) — obousměrná synchronizace pracovních štítků, přenos lokálních stavů a přejímka.
 
 > Aktuální návrh GitHub pracovního prostoru a centrálního chatu: [nasazení a rozsah](docs/GITHUB_WORKSPACE_CENTRAL_CHAT.md).

@@ -48,7 +48,7 @@ class GitHubWorkspaceTests(unittest.TestCase):
         self.link.repository_full_name="owner/other"
         self.assertFalse(workspace(self.link)["available"])
     def test_four_project_pages_render_actual_data(self):
-        env=Environment(loader=FileSystemLoader(str(ROOT/"app"/"templates")),autoescape=select_autoescape(["html"]))
+        env=Environment(loader=FileSystemLoader([str(ROOT/"app"/"templates"),str(ROOT/"app"/"static")]),autoescape=select_autoescape(["html"]))
         from app.main import render_message_text
         env.filters["message_md"]=render_message_text
         tpl=env.get_template("_github_workspace.html")

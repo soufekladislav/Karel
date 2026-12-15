@@ -35,6 +35,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python scripts/build-release.py
+      - run: python scripts/build-fresh-library.py
       - uses: actions/upload-artifact@v4
         with:
           name: karel-release
@@ -42,4 +43,11 @@ jobs:
             download/karel.zip
             download/manifest.json
             download/karel.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-library
+          path: |
+            download/fresh-library.zip
+            download/fresh-library-manifest.json
           if-no-files-found: error
