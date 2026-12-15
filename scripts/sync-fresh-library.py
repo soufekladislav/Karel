@@ -43,7 +43,8 @@ def main():
             c=by_id[ident]
             for name in c["files"]:
                 p=PurePosixPath(name)
-                if p.parts[:2]!=(ident,"v1") or name not in hashes:parser.error("Invalid package path")
+                base=(ident,"v"+c["version"].split(".")[0])
+                if tuple(PurePosixPath(c["directory"]).parts)!=base or not re.fullmatch(r"v[1-9][0-9]*",base[1]) or p.parts[:2]!=base or name not in hashes:parser.error("Invalid package path")
                 paths[name]=z.read(name)
         target=args.target.absolute()
         def safe_path(name):

@@ -1,6 +1,7 @@
 """Deterministic export of the canonical Fresh Library (no app data)."""
 import hashlib
 import json
+import re
 import subprocess
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -16,7 +17,7 @@ def validated_files(registry):
     files={"manifest.json"}
     for c in registry["components"]:
         base=PurePosixPath(c["directory"])
-        if base.parts!=(c["id"],"v1") or not set(c["dependencies"])<=ids:raise ValueError("Bad package contract")
+        if base.parts!=(c["id"],"v"+c["version"].split(".")[0]) or not re.fullmatch(r"v[1-9][0-9]*",base.parts[-1]) or not set(c["dependencies"])<=ids:raise ValueError("Bad package contract")
         for value in c["files"]:
             p=PurePosixPath(value)
             if p.is_absolute() or ".." in p.parts or p.parts[:2]!=base.parts or value in files:

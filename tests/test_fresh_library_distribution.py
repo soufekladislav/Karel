@@ -46,6 +46,15 @@ class LibraryDistributionTests(unittest.TestCase):
         self.assertEqual(self.call().returncode,0)
         (self.host/"fresh-kanban/v1/kanban.js").write_text("drift")
         self.assertEqual(self.call().returncode,1)
+    def test_voice_v2_distribution_does_not_replace_v1(self):
+        legacy=self.host/"fresh-voice/v1/voice.mjs"
+        legacy.parent.mkdir(parents=True);legacy.write_text("keep old host")
+        result=self.call("--apply",component="fresh-voice")
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(legacy.read_text(),"keep old host")
+        voice=next(c for c in self.registry["components"] if c["id"]=="fresh-voice")
+        self.assertEqual(voice["version"],"2.0.0")
+        for n in voice["files"]:self.assertEqual((self.host/n).read_bytes(),self.files[n])
     def test_wrong_hash_and_reference_are_rejected(self):
         self.assertNotEqual(self.call("--apply",sha="0"*64).returncode,0)
         self.assertNotEqual(self.call("--apply",component="fresh-feedback").returncode,0)
