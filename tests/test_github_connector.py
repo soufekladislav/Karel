@@ -56,6 +56,16 @@ class GitHubReadTests(unittest.TestCase):
         self.assertTrue(any("README.md" in v for v in snap["documentation_paths"]))
         self.assertIn("Issue #7", prompt_summary(snap))
 
+    def test_working_index_never_calls_projects(self):
+        handler=make_handler()
+        def checked(req):
+            self.assertNotEqual(req.url.path,"/graphql")
+            return handler(req)
+        with httpx.Client(transport=httpx.MockTransport(checked)) as client:
+            snap=GitHubReader(token="test",client=client).snapshot("demo/Karel","demo",overview_mode=True)
+        self.assertFalse(snap["partial"]["projects"])
+        self.assertEqual(snap["projects_v2"],[])
+
     def test_projects_read_only_with_graphql_and_status(self):
         calls = []
         def handler(req):

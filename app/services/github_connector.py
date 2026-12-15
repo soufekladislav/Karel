@@ -385,10 +385,10 @@ class GitHubReader:
             ]
 
         projects = []
-        project_status = "requires_token" if not self.token else "unavailable"
-        projects_partial = not bool(self.token)
+        project_status = "disabled" if overview_mode else ("requires_token" if not self.token else "unavailable")
+        projects_partial = not bool(self.token) and not overview_mode
         project_errors = set()
-        if self.token:
+        if self.token and not overview_mode:
             # Fetch every page of linked Projects and their items up to explicit
             # safety bounds. A missing cursor or denied later page is not complete.
             cursor = None
@@ -453,7 +453,7 @@ class GitHubReader:
 
         # Include project memberships even if the repository itself has no
         # linked Project. Only target-repository Issues enter the snapshot.
-        if self.token:
+        if self.token and not overview_mode:
             boards={p["id"]:p for p in projects if p.get("id")}
             ids=[i["node_id"] for i in issues if i.get("node_id")]
             issue_map={i["node_id"]:i for i in issues if i.get("node_id")}

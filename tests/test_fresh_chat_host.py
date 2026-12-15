@@ -120,7 +120,7 @@ class FreshChatHostTests(unittest.TestCase):
         self.db.add(GitHubRepoLink(project_id=self.project.id,repository_full_name="demo/Karel",
             snapshot_json=json.dumps({"repository":"demo/Karel","issues":[
                 {"number":n,"title":"Úkol "*100,"state":"open"} for n in range(1,101)],
-                "partial":{"projects":True}})))
+                "partial":{"issues":True,"projects":True}})))
         self.db.add_all([LibraryItem(owner_id=self.owner.id,title="Knihovna "*20) for _ in range(12)])
         self.db.commit()
         payload=self.issue()

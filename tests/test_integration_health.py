@@ -39,7 +39,7 @@ class IntegrationHealthTests(unittest.TestCase):
             client.post.return_value.json.return_value={"data":{"node":{"id":"P1"}}}
             self.assertEqual(h.github_probe("github_read",link)[0],"verified")
             self.assertEqual(h.github_probe("github_write",link)[0],"partial")
-            self.assertIn("query(",client.post.call_args.kwargs["json"]["query"])
+            client.post.assert_not_called()
             client.get.return_value.status_code=401
             self.assertEqual(h.github_probe("github_read",link)[0],"failed")
 

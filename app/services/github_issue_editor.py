@@ -78,3 +78,25 @@ def save(reader,repo,number,owners,expected,title,body,state,*,metadata=None):
     if any(fields(verified)[k]!=v for k,v in wanted.items()):
         raise GitHubSyncError("Výsledek zápisu se nepodařilo potvrdit. Zkontroluj aktuální Issue na GitHubu.")
     return verified
+
+
+def create(reader,repo,owners,title,body):
+    """One explicit POST, followed by verification; never retry an uncertain create."""
+    if not isinstance(title,str) or not title.strip() or len(title)>250 or not isinstance(body,str) or len(body.encode("utf-8"))>65536:
+        raise GitHubSyncError("Zkontroluj název a popis Issue.")
+    path="/repos/"+quote(validate_repository(repo,owners),safe="/")+"/issues"
+    wanted={"title":title.strip(),"body":body}
+    try:
+        row=reader._request("POST",path,data=wanted)
+    except GitHubSyncError as exc:
+        raise GitHubSyncError("Vytvoření nebylo potvrzeno. Před novým pokusem zkontroluj GitHub. "+str(exc)) from exc
+    number=row.get("number") if isinstance(row,dict) else None
+    if type(number) is not int or number<=0:
+        raise GitHubSyncError("GitHub nevrátil číslo nového Issue. Neopakuj zápis naslepo.")
+    try:
+        verified=load(reader,repo,number,owners)
+    except GitHubSyncError as exc:
+        raise GitHubSyncError(f"GitHub vrátil Issue #{number}, ale ověření selhalo. Otevři je na GitHubu.") from exc
+    if any(fields(verified)[k]!=v for k,v in wanted.items()) or verified.get("state")!="open":
+        raise GitHubSyncError(f"Issue #{number} vzniklo, ale jeho obsah se nepodařilo ověřit. Zkontroluj GitHub.")
+    return verified

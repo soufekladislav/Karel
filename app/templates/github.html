@@ -65,7 +65,7 @@
             <input name="repository" value="{{ link.repository_full_name if link else '' }}"
                    placeholder="soufekladislav/Karel" maxlength="201" required>
           </label>
-          <p>{% if can_import_portfolio %}Karel používá povolený čtecí přístup správce; nikdy nezapisuje Issues ani kód.{% else %}Prozatím lze bezpečně propojit <strong>veřejné repozitáře</strong> bez GitHub hesla nebo tokenu. Připojení privátního účtu přes GitHub App teprve připravujeme.{% endif %}</p>
+          <p>{% if can_import_portfolio %}Synchronizace používá povolený čtecí přístup správce. Zápis Issues vyžaduje samostatné oprávnění.{% else %}Prozatím lze bezpečně propojit <strong>veřejné repozitáře</strong> bez GitHub hesla nebo tokenu. Připojení privátního účtu přes GitHub App teprve připravujeme.{% endif %}</p>
           <button type="submit" class="btn primary">{{ 'Načíst aktuální stav' if link else 'Připojit a načíst' }}</button>
         </form>
       </section>
@@ -90,7 +90,7 @@
       <section class="karel-github-metrics" aria-label="Načtená GitHub data">
         <div><strong>{{ snapshot.get('counts',{}).get('open_issues','—') }}</strong><span>otevřených Issues · {{ snapshot.get('counts',{}).get('issues_loaded','—') }} načtených Issues</span></div>
         <div><strong>{{ snapshot.get('counts',{}).get('prs_loaded','—') }}</strong><span>načtených Pull Requestů</span></div>
-        <div><strong>{{ snapshot.get('counts',{}).get('projects_loaded','—') }}</strong><span>načtených Projects</span></div>
+        <div><strong>{{ snapshot.get('counts',{}).get('open_prs','—') }}</strong><span>otevřených Pull Requestů</span></div>
         <div><strong>{{ snapshot.get('counts',{}).get('workflow_runs','—') }}</strong><span>běhů testů CI</span></div>
       </section>
       <p class="karel-snapshot-disclaimer">Poslední uložený snímek GitHubu, nikoli živá data. Počty mohou být omezené rozsahem synchronizace a oprávněními.</p>
@@ -134,10 +134,7 @@
         <details class="fresh-detail">
           <summary>Další technické údaje</summary>
           <div class="fresh-detail-body">
-            <p>GitHub Projects v2: {{ snapshot.projects_v2_status }}. CI: {{ snapshot.actions_status }}.</p>
-            {% for board in snapshot.projects_v2 %}
-            <p><a href="{{ board.url }}" target="_blank" rel="noopener noreferrer">{{ board.title }}</a> – {{ board.get('items',[])|length }} položek</p>
-            {% else %}<p>Pro tento repozitář nejsou dostupné žádné Projects v2 boardy.</p>{% endfor %}
+            <p>Pracovní stavy spravuje Karel. CI: {{ snapshot.actions_status }}.</p>
             {% for run in snapshot.get('workflow_runs',[])[:5] %}
             <p>{% if run.url %}<a href="{{ run.url }}" target="_blank" rel="noopener noreferrer">{{ run.name }}</a>{% else %}{{ run.name }}{% endif %} – {{ run.conclusion or run.status }}</p>
             {% endfor %}

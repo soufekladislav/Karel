@@ -46,7 +46,6 @@ from .services.github_connector import GitHubReader, GitHubSyncError, validate_r
 from .services.github_snapshot_store import upsert_snapshot
 from .services.github_workspace import workspace as github_workspace, LANES as GITHUB_LANES
 from .services import github_issue_search
-from .services.github_board_write import move_issue
 from .services.github_snapshot_codec import decode_snapshot, GitHubSnapshotCodecError
 from .services.github_bulk_import import discover_repositories, prepare_import_plan, apply_import_plan
 from .services.workflow import get_stages, alerts as workflow_alerts, STATUSES as STAGE_STATUSES
@@ -130,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.48'
+APP_VERSION = '2.0.49'
 
 
 PROJECT_SPEC_KINDS = {
@@ -640,7 +639,8 @@ def project_view(request: Request, project_id: int, chat_id: int|None=None, view
                 issue_search=issue_search,issue_query=q,issue_state=state,issue_page=page,issue_csrf=token,
                 issue_previous="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page-1}),
                 issue_next="/projects/"+str(p.id)+"?"+urlencode({"view":"tasks","q":q,"state":state,"page":page+1}),
-                github_can_move=github_board_write_allowed(u,p,link),
+                github_can_move=bool(link and p.status!="archived" and can_edit_project(db,u,p)),
+                github_can_edit_issues=github_board_write_allowed(u,p,link),
                 github_can_edit_docs=github_document_write_allowed(u,p,link),
                 github_can_refresh=can_manage_project(db,u,p) and p.status!='archived',
                 has_legacy_pending=pending,pending_schedule=None,
@@ -1947,6 +1947,76 @@ def github_document_save(request:Request,project_id:int,path:str=Form(...),body:
         except Exception:db.rollback()
     return RedirectResponse(f'/projects/{p.id}?view=docs&notice='+quote(notice),303)
 
+
+@app.get('/projects/{project_id}/github/issues/new',response_class=HTMLResponse)
+def github_issue_create_page(request:Request,project_id:int,db:Session=Depends(get_db)):
+    u,p,link=github_issue_editor_context(request,db,project_id,1)
+    token=URLSafeTimedSerializer(settings.secret,salt="karel-new-issue-v1").dumps({
+        "user":u.id,"project":p.id,"repo":link.repository_full_name,"nonce":secrets.token_urlsafe(24)})
+    return templates.TemplateResponse('github_issue_create.html',ctx(request,u,project=p,view='tasks',
+        project_mode='github',token=token,repo=link.repository_full_name,title='',body='',editor_error=''))
+
+@app.post('/projects/{project_id}/github/issues/new')
+def github_issue_create_save(request:Request,project_id:int,token:str=Form(...),title:str=Form(...),
+        body:str=Form(''),db:Session=Depends(get_db)):
+    from .services import github_issue_editor as editor
+    from .services.github_snapshot_codec import encode_snapshot
+    u,p,link=github_issue_editor_context(request,db,project_id,1)
+    try:
+        payload=URLSafeTimedSerializer(settings.secret,salt="karel-new-issue-v1").loads(token,max_age=3600)
+    except BadSignature:
+        raise HTTPException(403,"Formulář vypršel; otevři nový.")
+    repo=link.repository_full_name
+    if payload.get("user")!=u.id or payload.get("project")!=p.id or payload.get("repo")!=repo:
+        raise HTTPException(409,"Projekt nebo repozitář se změnil.")
+    if not title.strip() or len(title)>250 or len(body.encode("utf-8"))>65536:
+        return templates.TemplateResponse('github_issue_create.html',ctx(request,u,project=p,view='tasks',
+            project_mode='github',token=token,repo=repo,title=title[:250],body=body[:65536],
+            editor_error='Zkontroluj název a rozsah popisu.'),status_code=400)
+    # Reserve the one-time intent in the existing event log before remote POST.
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link.id)
+        .with_for_update().execution_options(populate_existing=True))
+    if not link or link.repository_full_name!=repo:raise HTTPException(409,"Repozitář se změnil.")
+    detail="create:"+payload["nonce"]
+    used=db.scalar(select(ProjectEvent.id).where(ProjectEvent.project_id==p.id,
+        ProjectEvent.event_type=="github_issue_create_intent",ProjectEvent.detail==detail).limit(1).with_for_update())
+    if used:raise HTTPException(409,"Tento formulář byl již odeslán. Zkontroluj Issues na GitHubu.")
+    link_id=link.id
+    db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_issue_create_intent",detail=detail))
+    db.commit()
+    try:
+        with GitHubReader(token=settings.github_projects_write_token) as reader:
+            result=editor.create(reader,repo,settings.github_allowed_owners,title,body)
+    except GitHubSyncError as exc:
+        return templates.TemplateResponse('github_issue_create.html',ctx(request,u,project=p,view='tasks',
+            project_mode='github',token='',repo=repo,title=title,body=body,editor_error=str(exc)[:400]),status_code=409)
+    number=result["number"]
+    notice="GitHub potvrdil vytvoření Issue #"+str(number)+"."
+    try:
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if not link or link.repository_full_name!=repo:raise ValueError("Repozitář se změnil.")
+        snap=decode_snapshot(link.snapshot_json)
+        if str(snap.get("repository","")).casefold()==repo.casefold():
+            rows=snap.setdefault("issues",[])
+            if not any(row.get("number")==number for row in rows):
+                row=editor._issue(result)
+                if snap.get("overview_only"):row.pop("body_excerpt",None)
+                rows.insert(0,row)
+                counts=snap.setdefault("counts",{})
+                counts["open_issues"]=counts.get("open_issues",sum(i.get("state")=="open" for i in rows[1:]))+1
+                counts["issues_loaded"]=counts.get("issues_loaded",len(rows)-1)+1
+                link.snapshot_json=encode_snapshot(snap)
+        link.last_synced_at=None
+        link.updated_at=datetime.utcnow()
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_issue_created",detail="GitHub Issue #"+str(number)+" verified"))
+        db.commit()
+    except Exception:
+        db.rollback()
+        notice+=" Místní přehled obnov z GitHubu."
+    integration_health.record("github_write","verified","Vytvoření a čtení Issue potvrzeno.")
+    return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
+
 @app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
 def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
     from .services import github_issue_editor as editor
@@ -1969,6 +2039,8 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
     from .services import github_issue_editor as editor
     from .services.github_snapshot_codec import encode_snapshot
     u,p,link=github_issue_editor_context(request,db,project_id,number)
+    repo=link.repository_full_name
+    link_id=link.id
     meta=None
     options=None
     try:
@@ -1976,16 +2048,21 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
             if milestone and not milestone.isdecimal():raise GitHubSyncError('Neplatný milestone.')
             meta=editor.metadata_values(labels,assignees,int(milestone) if milestone else None)
         with GitHubReader(token=settings.github_projects_write_token) as reader:
-            if meta is not None:options=editor.choices(reader,link.repository_full_name,settings.github_allowed_owners)
-            result=editor.save(reader,link.repository_full_name,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
+            if meta is not None:options=editor.choices(reader,repo,settings.github_allowed_owners)
+            result=editor.save(reader,repo,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
     except GitHubSyncError as exc:
         return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
             issue={'title':title[:250],'body':body[:65536],'state':state,**(meta or {})},number=number,revision=revision,options=options,
-            source_url='https://github.com/'+link.repository_full_name+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
+            source_url='https://github.com/'+repo+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
     # GitHub is authoritative; cache update is best effort, not a second Issue.
     notice='GitHub potvrdil uložení Issue #'+str(number)+'.'
+    if editor.revision(result)!=revision:
+        integration_health.record('github_write','verified','Uložení a čtení Issue potvrzeno.')
     try:
-        db.refresh(link)
+        link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+                       .with_for_update().execution_options(populate_existing=True))
+        if not link or link.repository_full_name!=repo:
+            raise ValueError("Repozitář byl odpojen nebo změněn.")
         snapshot=decode_snapshot(link.snapshot_json)
         if str(snapshot.get('repository','')).casefold()==link.repository_full_name.casefold():
             for idx,row in enumerate(snapshot.get('issues',[])):
@@ -2007,65 +2084,49 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
         notice+=' Místní snímek nelze aktualizovat; obnov data.'
     return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
 
-@app.post('/projects/{project_id}/github/board/select')
-def github_board_select(request:Request,project_id:int,board_id:str=Form(''),db:Session=Depends(get_db)):
-    u=require_user(request,db)
-    p=get_project_or_404(db,u,project_id,manage=True)
-    if p.status=='archived':raise HTTPException(403)
-    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id).with_for_update())
-    if not link:raise HTTPException(404)
-    snap=decode_snapshot(link.snapshot_json)
-    if snap.get('repository','').casefold()!=link.repository_full_name.casefold() or (board_id and board_id not in {b.get('id') for b in snap.get('projects_v2',[])}):
-        raise HTTPException(409,"GitHub Project není v aktuálním snímku.")
-    if board_id:snap['selected_board_id']=board_id
-    else:snap.pop('selected_board_id',None)
-    from .services.github_snapshot_codec import encode_snapshot
-    link.snapshot_json=encode_snapshot(snap)
-    link.updated_at=datetime.utcnow()
-    db.commit()
-    return RedirectResponse(f'/projects/{p.id}?view=tasks',303)
-
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
+    """Local workflow only. Do not write to GitHub or create duplicate Tasks."""
     u=require_user(request,db)
     p=get_project_or_404(db,u,project_id,write=True)
-    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
-    if not github_board_write_allowed(u,p,link):
-        return JSONResponse({"ok":False,"error":"Zápis do GitHub Projects není povolen."},status_code=403)
+    if p.status=='archived':
+        return JSONResponse({"ok":False,"error":"Kanban nelze upravovat."},status_code=403)
     number=body.get("number")
     lane=body.get("lane")
-    if type(number) is not int or number<=0 or not isinstance(lane,str) or lane not in dict(GITHUB_LANES):
-        return JSONResponse({"ok":False,"error":"Neplatné Issue nebo cílový stav."},status_code=400)
+    expected=body.get("expected")
+    repo=body.get("repository")
+    if type(number) is not int or number<=0 or not isinstance(lane,str) or lane not in dict(GITHUB_LANES) or not isinstance(expected,str) or expected not in dict(GITHUB_LANES) or not isinstance(repo,str):
+        return JSONResponse({"ok":False,"error":"Neplatné Issue nebo stav. Obnov stránku."},status_code=400)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id)
+                   .with_for_update().execution_options(populate_existing=True))
+    if not link or repo.casefold()!=link.repository_full_name.casefold():
+        return JSONResponse({"ok":False,"error":"Repozitář se změnil. Obnov stránku."},status_code=409)
     snap=decode_snapshot(link.snapshot_json)
-    repo=link.repository_full_name
-    if str(snap.get("repository") or "").casefold()!=repo.casefold() or not any(i.get("number")==number for i in snap.get("issues",[])):
-        return JSONResponse({"ok":False,"error":"Issue není v ověřeném snímku projektu."},status_code=409)
-    try:
-        with GitHubReader(token=settings.github_projects_write_token) as reader:
-            changed=move_issue(reader,snap,repo,number,lane)
-    except GitHubSyncError as exc:
-        integration_health.record("github_write","failed","GitHub nepotvrdil přesun karty. Zkontroluj oprávnění a mapování stavu.")
-        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
-    integration_health.record('github_write','verified','GitHub potvrdil skutečný přesun karty a zpětné čtení jejího stavu.')
-    # The mutation was read back from GitHub. Update only that cached field;
-    # do not change the timestamp of the last full synchronization.
+    if str(snap.get("repository") or "").casefold()!=link.repository_full_name.casefold():
+        return JSONResponse({"ok":False,"error":"Repozitář není načten. Obnov data."},status_code=409)
+    row=next((i for i in snap.get("issues",[]) if i.get("number")==number and i.get("state")=="open"),None)
+    if row is None:
+        return JSONResponse({"ok":False,"error":"Otevřené Issue není v aktuálním snímku. Obnov data."},status_code=409)
+    local=snap.get("local_kanban") or {}
+    if not isinstance(local,dict):
+        return JSONResponse({"ok":False,"error":"Neplatná lokální data Kanbanu."},status_code=409)
+    current=local.get(str(number),"backlog")
+    if current!=expected:
+        return JSONResponse({"ok":False,"error":"Stav se mezitím změnil. Obnov stránku."},status_code=409)
+    if current==lane:
+        return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane]})
     try:
         from .services.github_snapshot_codec import encode_snapshot
-        for board in snap.get("projects_v2",[]):
-            if board.get("id")==changed["board_id"]:
-                for item in board.get("items",[]):
-                    if item.get("id")==changed["item_id"]:
-                        item.setdefault("fields",{})[changed["field"]]=changed["status"]
+        snap["local_kanban"]=dict(local,**{str(number):lane})
         link.snapshot_json=encode_snapshot(snap)
         link.updated_at=datetime.utcnow()
-        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="github_project_status_changed",
-                            detail=f"Issue #{number}: {changed['status']}"))
+        db.add(ProjectEvent(project_id=p.id,user_id=u.id,event_type="karel_issue_status_changed",
+                            detail=f"Issue #{number}: {current} -> {lane}"))
         db.commit()
     except Exception:
         db.rollback()
-        return JSONResponse({"ok":True,"refresh_required":True,"status":changed["status"],
-                             "message":"GitHub změnu potvrdil, místní snímek nelze uložit. Obnov data."})
-    return JSONResponse({"ok":True,"status":changed["status"]})
+        return JSONResponse({"ok":False,"error":"Stav Kanbanu se nepodařilo uložit."},status_code=409)
+    return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane]})
 
 
 @app.post('/projects/{project_id}/github/board/refresh')
@@ -2083,18 +2144,31 @@ def github_board_refresh(request:Request, project_id:int, body:dict, db:Session=
         return JSONResponse({"ok":True,"refreshed":False,"message":"Počkej na dokončení předchozí aktualizace."})
     private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
     repo=link.repository_full_name
+    link_id=link.id
+    previous_updated=link.updated_at
     try:
         allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
         with GitHubReader(token=settings.github_read_token if private_mode else "") as reader:
             snap=reader.snapshot(repo,allowed,overview_mode=True)
         if snap.get("private") and not private_mode:
             raise GitHubSyncError("Soukromý repozitář vyžaduje autorizovaný konektor.")
+        db.rollback()
+        current=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if not current or current.repository_full_name!=repo or current.updated_at!=previous_updated:
+            db.rollback()
+            return JSONResponse({"ok":True,"refreshed":False,"message":"Projekt se mezitím změnil. Obnov stránku."})
         saved=upsert_snapshot(db,p.id,u.id,snap)
-        return JSONResponse({"ok":True,"refreshed":True,"partial":any(decode_snapshot(saved.snapshot_json).get("partial",{}).values())})
+        return JSONResponse({"ok":True,"refreshed":True,"partial":github_workspace(saved)["partial"]})
     except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
         db.rollback()
-        link.last_error=str(exc)[:350]
-        db.commit()
+        current=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.id==link_id)
+            .with_for_update().execution_options(populate_existing=True))
+        if current and current.repository_full_name==repo and current.updated_at==previous_updated:
+            current.last_error=str(exc)[:350]
+            current.updated_at=datetime.utcnow()
+            db.commit()
+        else:db.rollback()
         return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409)
 
 
@@ -2145,7 +2219,7 @@ def github_project_sync(request: Request, project_id: int,
         return RedirectResponse('/projects/' + str(p.id) +
                                 '/github?error=' + quote(str(exc)[:250]), 303)
     return RedirectResponse('/projects/' + str(p.id) +
-                            '/github?notice=' + quote('GitHub snímek byl načten; zdrojová Issues a Projects se nezměnila.'), 303)
+                            '/github?notice=' + quote('GitHub snímek byl načten; zdrojová Issues se nezměnila.'), 303)
 
 
 @app.post('/projects/{project_id}/github/disconnect')

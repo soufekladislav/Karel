@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from app.database import Base
 from app.models import User, Project, GitHubRepoLink
@@ -21,12 +21,19 @@ class SelfAuditTests(unittest.TestCase):
                 p=Project(owner_id=user.id,name="PRIVATE_PROJECT")
                 db.add(p);db.flush()
                 db.add(GitHubRepoLink(project_id=p.id,repository_full_name="demo/private",
-                    snapshot_json=json.dumps({"repository":"demo/private","issues":[],"partial":{"projects":True}})))
+                    snapshot_json=json.dumps({"repository":"demo/private","issues":[],"partial":{"issues":True,"projects":True}})))
                 db.commit()
                 states={k:{"state":"unverified","checked_at":None,"detail":"PRIVATE_DETAIL"} for k in ("chat","github_read","github_write")}
                 with patch.object(audit.integration_health,"summary",return_value=states):
                     row=audit.audit(db,"2.0.0-test")
                 self.assertEqual(row["database"],"verified")
+                link=db.scalar(select(GitHubRepoLink))
+                link.snapshot_json=json.dumps({"repository":"demo/private","issues":[],"partial":{"projects":True}})
+                db.commit()
+                with patch.object(audit.integration_health,"summary",return_value=states):
+                    legacy=audit.audit(db,"2.0.0-test")
+                self.assertEqual(legacy["database"],"verified")
+                self.assertEqual(legacy["github"]["incomplete"],0)
                 self.assertEqual(row["github"]["incomplete"],1)
                 self.assertIn("github_snapshot_incomplete",row["findings"])
                 self.assertIn("chat_not_verified",row["findings"])

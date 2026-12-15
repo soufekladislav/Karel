@@ -12,14 +12,23 @@ def upsert_snapshot(db, project_id: int, user_id: int, snapshot: dict) -> GitHub
     repo = snapshot["repository"]
     if not repo:
         raise ValueError("Missing repository")
-    link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project_id))
+    link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project_id)
+                     .with_for_update().execution_options(populate_existing=True))
     if link is None:
         link = GitHubRepoLink(project_id=project_id, repository_full_name=repo)
         db.add(link)
+    # Karel owns only these local workflow values; remote refresh cannot
+    # overwrite them. Keep even cards omitted from a bounded source snapshot.
+    snapshot=dict(snapshot)
+    snapshot.pop("local_kanban",None)
     if link.repository_full_name.casefold()==repo.casefold():
         previous=decode_snapshot(link.snapshot_json)
-        if previous.get("selected_board_id"):
-            snapshot=dict(snapshot,selected_board_id=previous["selected_board_id"])
+        if (previous.get("repository","").casefold()==repo.casefold()
+                and (not previous.get("repository_id") or not snapshot.get("repository_id")
+                     or previous["repository_id"]==snapshot["repository_id"])):
+            local=previous.get("local_kanban")
+            if isinstance(local,dict):
+                snapshot["local_kanban"]=dict(local)
     # Routine sync is always a lightweight index. Explicit source audits may
     # retain bounded metadata/excerpts if they fit; fall back rather than fail.
     if snapshot.get("overview_source") or snapshot.get("overview_only"):

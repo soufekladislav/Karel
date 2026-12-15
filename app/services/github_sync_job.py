@@ -8,6 +8,7 @@ from ..models import GitHubRepoLink,Project,User
 from .github_connector import GitHubReader,validate_repository,GitHubSyncError
 from .github_snapshot_codec import decode_snapshot,GitHubSnapshotCodecError
 from .github_snapshot_store import upsert_snapshot
+from .github_workspace import workspace
 
 def run(db,*,limit=10,age_minutes=15,now=None):
     now=now or datetime.utcnow()
@@ -43,7 +44,7 @@ def run(db,*,limit=10,age_minutes=15,now=None):
                 continue
             saved=upsert_snapshot(db,project_id,user_id,snap)
             result["refreshed"]+=1
-            if any(decode_snapshot(saved.snapshot_json).get("partial",{}).values()):result["partial"]+=1
+            if workspace(saved)["partial"]:result["partial"]+=1
         except (GitHubSyncError,GitHubSnapshotCodecError) as exc:
             db.rollback()
             current=db.get(GitHubRepoLink,link_id)

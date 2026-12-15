@@ -56,7 +56,7 @@ class OperationalWorkspaceTests(unittest.TestCase):
         self.assertEqual(out["number"],5)
         self.assertEqual(reader._request.call_args_list[1].kwargs["data"]["branch"],"karel/docs-test")
         self.assertEqual(reader._request.call_args_list[3].kwargs["data"]["base"],"main")
-    def test_selected_board_controls_projection_and_membership(self):
+    def test_legacy_board_does_not_control_local_projection(self):
         from app.services.github_workspace import workspace
         from app.services.github_board_write import membership
         from types import SimpleNamespace
@@ -65,6 +65,9 @@ class OperationalWorkspaceTests(unittest.TestCase):
             "projects_v2_status":"ok","selected_board_id":"P2","projects_v2":[
                 {"id":"P1","items":[{"id":"I1","number":1,"repository":"demo/repo","fields":{"Status":"Done"}}]},
                 {"id":"P2","items":[{"id":"I2","number":1,"repository":"demo/repo","fields":{"Status":"In Progress"}}]}]}
+        result=workspace(SimpleNamespace(repository_full_name="demo/repo",snapshot_json=json.dumps(snap),last_error=None))
+        self.assertEqual(result["issues"][0]["lane"],"backlog")
+        snap["local_kanban"]={"1":"working"}
         result=workspace(SimpleNamespace(repository_full_name="demo/repo",snapshot_json=json.dumps(snap),last_error=None))
         self.assertEqual(result["issues"][0]["lane"],"working")
         self.assertEqual(membership(snap,"demo/repo",1),[("P2","I2")])
