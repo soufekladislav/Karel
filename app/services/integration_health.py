@@ -13,8 +13,7 @@ from pathlib import Path
 
 import httpx
 from . import fresh_chat_host
-from .github_connector import validate_repository, GitHubSyncError, graphql_error_code
-from .github_snapshot_codec import decode_snapshot
+from .github_connector import validate_repository, GitHubSyncError
 from ..config import settings
 
 NAMES=("chat","github_read","github_write")
@@ -26,7 +25,7 @@ def fingerprint(name):
         values=[settings.app_url,settings.fresh_chat_app_code,settings.fresh_chat_enabled,
                 settings.fresh_chat_secret,settings.engine_api_key,settings.fresh_chat_user_ids]
     else:
-        values=[settings.github_allowed_owners,settings.github_read_token if name=="github_read" else settings.github_projects_write_token,
+        values=["repository-issues-v1",settings.github_allowed_owners,settings.github_read_token if name=="github_read" else settings.github_projects_write_token,
                 settings.github_projects_write_enabled if name=="github_write" else True]
     return hmac.new(str(settings.secret).encode(),json.dumps(values).encode(),hashlib.sha256).hexdigest()
 
@@ -85,7 +84,7 @@ def summary():
     return {name:status(name) for name in NAMES}
 
 def github_probe(name,link):
-    """Check repository and real Project access. Do not write to GitHub."""
+    """Check repository Issues access. Do not write to GitHub."""
     if not config_ready(name):
         return "unverified","Chybí token, povolený vlastník nebo aktivace zápisu."
     if not link:
@@ -105,47 +104,8 @@ def github_probe(name,link):
             issues=response.json()
             if not isinstance(issues,list):
                 return "failed","GitHub nevrátil platný seznam Issues."
-            scopes={s.strip() for s in response.headers.get("X-OAuth-Scopes","").split(",") if s.strip()}
-            snap=decode_snapshot(link.snapshot_json)
-            board=next((b for b in snap.get("projects_v2",[]) if b.get("id")),None) if str(snap.get("repository","")).casefold()==repo.casefold() else None
-            if not board:
-                if scopes and not ({"project","read:project"} & scopes):
-                    return "failed","Classic token nemá read:project / project. Čtení Issues nestačí."
-                owner,repo_name=repo.split("/",1)
-                query="query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:1){nodes{id}}}}"
-                gql=client.post("https://api.github.com/graphql",headers=headers,json={"query":query,"variables":{"owner":owner,"name":repo_name}})
-                if gql.status_code!=200:
-                    return "failed","GitHub Projects GraphQL: HTTP "+str(gql.status_code)+"."
-                data=gql.json()
-                if not isinstance(data,dict) or data.get("errors"):
-                    return "failed","GitHub Projects GraphQL: "+graphql_error_code(data)+"."
-                nodes=((((data.get("data") or {}).get("repository") or {}).get("projectsV2") or {}).get("nodes") or [])
-                if not nodes:
-                    sample=next((i for i in issues if isinstance(i,dict) and i.get("node_id") and "pull_request" not in i),None)
-                    if sample:
-                        q="query($id:ID!){node(id:$id){... on Issue{projectItems(first:1,includeArchived:false){nodes{project{id}}}}}}"
-                        m=client.post("https://api.github.com/graphql",headers=headers,json={"query":q,"variables":{"id":sample["node_id"]}})
-                        if m.status_code!=200:return "failed","GitHub Issue membership: HTTP "+str(m.status_code)+"."
-                        data=m.json()
-                        if not isinstance(data,dict) or data.get("errors"):return "failed","GitHub Issue membership: "+graphql_error_code(data)+"."
-                        items=((((data.get("data") or {}).get("node") or {}).get("projectItems") or {}).get("nodes") or [])
-                        nodes=[i["project"] for i in items if isinstance(i,dict) and i.get("project")]
-                board=next((n for n in nodes if isinstance(n,dict) and n.get("id")),None)
-                if not board:
-                    return "partial","Issues a dotaz Projects dostupné; žádný board v ověřeném vzorku. Ověř vazbu repozitáře a Issues na GitHub Project."
-            q="query($id:ID!){node(id:$id){... on ProjectV2{id title}}}"
-            gql=client.post("https://api.github.com/graphql",headers=headers,json={"query":q,"variables":{"id":board["id"]}})
-            if gql.status_code!=200:
-                return "failed","GitHub Projects odmítl dotaz (HTTP "+str(gql.status_code)+")."
-            body=gql.json()
-            if body.get("errors") or ((body.get("data") or {}).get("node") or {}).get("id")!=board["id"]:
-                return "failed","Token nemá ověřený přístup ke konkrétnímu GitHub Projectu."
             if name=="github_write":
-                if scopes and "project" not in scopes:
-                    return "failed","Classic token nemá oprávnění project (zápis)."
-                return "partial", (("Čtení boardu a scope project potvrzeny. " if "project" in scopes else
-                                  "Čtení boardu potvrzeno; zápisový scope nelze z hlavičky ověřit. ")
-                                  + "Skutečný zápis ověří až přesun karty.")
-            return "verified","Čtení Issues a konkrétního GitHub Projectu ověřeno."
+                return "partial","Čtení Issues zápisovým tokenem ověřeno; zápis potvrdí až skutečné vytvoření nebo editace Issue."
+            return "verified","Čtení Issues připojeného repozitáře ověřeno."
     except (httpx.RequestError,ValueError,TypeError,AttributeError):
         return "failed","GitHub API není dostupné nebo vrátilo neplatnou odpověď."
