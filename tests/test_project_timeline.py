@@ -1,6 +1,7 @@
 """Regression tests for dated milestone Pipeline and truthful approval state."""
 import json
 import unittest
+from unittest.mock import patch
 from datetime import date
 from pathlib import Path
 
@@ -15,8 +16,12 @@ from app.services.project_timeline import (
 )
 
 
+LEGACY_PATH=Path(__file__).resolve().parent/"fixtures"/"project_schedule_2026-11-20.md"
+
 class ProjectTimelineTests(unittest.TestCase):
     def setUp(self):
+        legacy=patch('app.services.project_timeline.DRAFT_PATH',LEGACY_PATH)
+        legacy.start();self.addCleanup(legacy.stop)
         self.engine = create_engine("sqlite+pysqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.db = sessionmaker(bind=self.engine)()
@@ -33,9 +38,9 @@ class ProjectTimelineTests(unittest.TestCase):
         self.engine.dispose()
 
     def test_real_schedule_document_has_seven_dated_milestones(self):
-        self.assertTrue(DRAFT_PATH.is_file())
+        self.assertTrue(LEGACY_PATH.is_file())
         rows = normalize_milestones(
-            parse_checked_in_schedule(DRAFT_PATH.read_text(encoding="utf-8"))
+            parse_checked_in_schedule(LEGACY_PATH.read_text(encoding="utf-8"))
         )
         self.assertEqual([row["id"] for row in rows],
                          ["M0", "M1", "M2", "M3", "M4", "M5", "M6"])
@@ -43,6 +48,12 @@ class ProjectTimelineTests(unittest.TestCase):
         self.assertEqual(rows[-1]["due_date"], "2027-01-29")
         self.assertIn(20, rows[2]["issue_numbers"])
         self.assertIn("M3", rows[4]["dependencies"])
+
+    def test_current_plan_does_not_revive_superseded_dates(self):
+        with patch("app.services.project_timeline.DRAFT_PATH",DRAFT_PATH):
+            actual=load_project_timeline(self.db,self.project,is_admin=True,linked_repo="soufekladislav/Karel")
+        self.assertEqual(actual["items"],[])
+        self.assertFalse(actual["approved"])
 
     def test_draft_is_never_reported_overdue_even_after_deadline(self):
         snapshot = load_project_timeline(

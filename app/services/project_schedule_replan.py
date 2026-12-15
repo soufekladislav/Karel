@@ -314,7 +314,7 @@ def prepare_replan(db, project, chat, user, message: Message,
         db, project, is_admin=True, linked_repo="soufekladislav/Karel"
     )
     if not base["items"]:
-        raise ReplanError("V projektu nemám ani ověřený, ani návrhový harmonogram.")
+        raise ReplanError("Aktuální realizační plán zatím nemá schválené termíny. Nejdříve ověř plán v GitHubu a kapacitu; historické termíny nepoužiji.")
     source = "approved" if approved_row else base["source"]
     milestones = _generate_milestones(base["items"], target, today)
     # Trust model is explicit: this is a USER-NEGOTIATED change, never
