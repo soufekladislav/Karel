@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.50'
+APP_VERSION = '2.0.51'
 
 
 PROJECT_SPEC_KINDS = {
@@ -2017,6 +2017,56 @@ def github_issue_create_save(request:Request,project_id:int,token:str=Form(...),
     integration_health.record("github_write","verified","Vytvoření a čtení Issue potvrzeno.")
     return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
 
+def github_dialog_payload(row,repo,can_edit):
+    from .services import github_issue_editor as editor, github_status
+    from .services.github_connector import _scrub_document
+    lane,conflict=github_status.projection(row)
+    data=editor.fields(row)
+    if not can_edit:data["body"]=_scrub_document(data["body"])
+    return dict(data,number=row["number"],lane=lane,status_conflict=conflict,
+                lane_label=dict(GITHUB_LANES)[lane],repository=repo,
+                can_edit=can_edit,can_move=can_edit and row.get("state")=="open" and not conflict,
+                revision=editor.revision(row) if can_edit else "",
+                milestone_title=(row.get("milestone") or {}).get("title") or "",
+                url="https://github.com/"+repo+"/issues/"+str(row["number"]))
+
+@app.get('/projects/{project_id}/github/board/issue/{number}')
+def github_board_issue(request:Request,project_id:int,number:int,repository:str,db:Session=Depends(get_db)):
+    """Transient live Issue detail; never write a body or comments to the board cache."""
+    from .services import github_issue_editor as editor
+    from .services.github_connector import _scrub_document
+    headers={"Cache-Control":"private, no-store"}
+    u=require_user(request,db)
+    p=get_project_or_404(db,u,project_id)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==p.id))
+    if not link or link.repository_full_name.casefold()!=repository.casefold():
+        return JSONResponse({"ok":False,"error":"Repozitář se změnil. Obnov nástěnku."},status_code=409,headers=headers)
+    repo=link.repository_full_name
+    can_edit=github_board_write_allowed(u,p,link) and can_edit_project(db,u,p)
+    private_mode=bool(is_superadmin(u) and settings.github_allowed_owners.strip())
+    allowed=settings.github_allowed_owners if private_mode else repo.split("/",1)[0]
+    try:
+        # Use the same authorization as live detail / existing Issue editor.
+        token=settings.github_projects_write_token if can_edit else settings.github_read_token if private_mode else ""
+        with GitHubReader(token=token) as reader:
+            row=editor.load(reader,repo,number,allowed)
+            data=github_dialog_payload(row,repo,can_edit)
+            # One bounded request; failure does not hide the verified Issue.
+            comments=None
+            if row.get("comments"):
+                raw=reader._request("GET",editor.endpoint(repo,number,allowed)+"/comments",
+                    params={"per_page":20},optional=True)
+                if isinstance(raw,list):
+                    comments=[{"author":str((c.get("user") or {}).get("login") or ""),
+                               "created_at":str(c.get("created_at") or ""),
+                               "body":_scrub_document(str(c.get("body") or ""))}
+                              for c in raw[:20] if isinstance(c,dict)]
+            elif row.get("comments")==0:comments=[]
+            data.update(comments=comments,comment_count=row.get("comments"))
+        return JSONResponse({"ok":True,"issue":data},headers=headers)
+    except GitHubSyncError as exc:
+        return JSONResponse({"ok":False,"error":str(exc)[:300]},status_code=409,headers=headers)
+
 @app.get('/projects/{project_id}/github/issues/{number}/edit',response_class=HTMLResponse)
 def github_issue_edit_page(request:Request,project_id:int,number:int,db:Session=Depends(get_db)):
     from .services import github_issue_editor as editor
@@ -2041,6 +2091,10 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
     u,p,link=github_issue_editor_context(request,db,project_id,number)
     repo=link.repository_full_name
     link_id=link.id
+    modal=bool(request and request.headers.get('accept')=='application/json')
+    headers={'Cache-Control':'private, no-store'}
+    if modal and request.headers.get('x-karel-repository','').casefold()!=repo.casefold():
+        return JSONResponse({'ok':False,'error':'Repozitář se změnil. Obnov nástěnku.'},status_code=409,headers=headers)
     meta=None
     options=None
     try:
@@ -2051,6 +2105,7 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
             if meta is not None:options=editor.choices(reader,repo,settings.github_allowed_owners)
             result=editor.save(reader,repo,number,settings.github_allowed_owners,revision,title,body,state,metadata=meta)
     except GitHubSyncError as exc:
+        if modal:return JSONResponse({'ok':False,'error':str(exc)[:300]},status_code=409,headers=headers)
         return templates.TemplateResponse('github_issue_edit.html',ctx(request,u,project=p,view='tasks',project_mode='github',
             issue={'title':title[:250],'body':body[:65536],'state':state,**(meta or {})},number=number,revision=revision,options=options,
             source_url='https://github.com/'+repo+'/issues/'+str(number),editor_error=str(exc)[:300]),status_code=409)
@@ -2082,6 +2137,7 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
     except Exception:
         db.rollback()
         notice+=' Místní snímek nelze aktualizovat; obnov data.'
+    if modal:return JSONResponse({'ok':True,'issue':github_dialog_payload(result,repo,True),'message':notice},headers=headers)
     return RedirectResponse(f'/projects/{p.id}?view=tasks&notice='+quote(notice),303)
 
 @app.post('/projects/{project_id}/github/board/move')
