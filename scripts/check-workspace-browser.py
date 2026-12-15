@@ -153,15 +153,17 @@ def main():
                                 page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
                                 assert remote[1]["labels"]==[{"name":"karel:status:"+target}],"Remote status not updated"
                                 page.reload(wait_until="domcontentloaded")
-                                assert page.locator('.dev-lane[data-lane="'+target+'"] .dev-issue[data-number="1"]').count()==1
+                                page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\\\"1\\\"]').closest('.dev-lane').dataset.lane===target",arg=target)
                                 page.wait_for_load_state("networkidle")
                                 # External writer changes canonical labels; force a due cache refresh.
                                 remote[1]["labels"]=[{"name":"karel:status:ready"}]
                                 with SessionLocal() as db:
                                     link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==ids[0]))
                                     link.last_synced_at=None;db.commit()
-                                page.reload(wait_until="domcontentloaded")
+                                with page.expect_navigation(wait_until="domcontentloaded"):
+                                    page.locator("#dev-sync").click()
                                 page.wait_for_function("""()=>document.querySelector('.dev-issue[data-number="1"]').closest('.dev-lane').dataset.lane==='ready'""")
+                                page.wait_for_load_state("networkidle")
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                             if label.endswith("-staging"):
@@ -169,7 +171,8 @@ def main():
                             if label in ("github-development","github-tasks","admin","library","settings","github-staging"):
                                 page.screenshot(path=str(output/f"{w}-{label}.png"))
                         except Exception as exc:
-                            errors.append(f"{w} {label}: {exc}")
+                            import traceback
+                            errors.append(f"{w} {label}: {traceback.format_exc()}")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
                     page.locator("#fresh-widget-chat-launcher").click()
