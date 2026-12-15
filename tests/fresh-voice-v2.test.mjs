@@ -15,3 +15,12 @@ test('audio context starts in click, requests are local, old results ignored and
 test('chunks play in order and finish; prefetch is bounded',async()=>{const f=fixture();const text='Ahoj. '.repeat(70);const chunks=splitSpeech(text);f.voice.toggle('a',text);await tick();assert.equal(f.requests.length,1);for(let i=0;i<chunks.length;i++){f.answer(i);await tick();assert.equal(f.nodes.length,i+1);assert.equal(f.requests.length,Math.min(i+2,chunks.length));f.nodes[i].onended();await tick();}assert.equal(f.voice.getSnapshot().activeId,null);});
 test('failure is visible and subsequent click can retry',async()=>{const f=fixture();f.voice.toggle('a','Ahoj');await tick();f.answer(0,{error:'Test error'});await tick();assert.equal(f.voice.getSnapshot().error,'Test error');f.voice.toggle('a','Ahoj');await tick();assert.equal(f.workers.length,2);f.answer(1);await tick();assert.equal(f.nodes.length,1);});
 test('missing audio capability fails without generating network activity',()=>{const voice=createFreshVoice({workerUrl:'/static/worker.js'});assert.equal(voice.supported,false);voice.toggle('a','Ahoj');assert.equal(voice.getSnapshot().errorId,'a');});
+test('one click unlocks sound before asynchronous article text and cancels stale load',async()=>{
+  const f=fixture();let resolve;const pending=new Promise(r=>resolve=r);f.voice.toggle('article',()=>pending);
+  assert.equal(f.resumes,1);assert.equal(f.voice.getSnapshot().status,'Načítám článek…');assert.equal(f.requests.length,0);
+  resolve('Zpráva z článku');await tick();assert.equal(f.requests[0].text,'Zpráva z článku');f.answer(0);await tick();assert.equal(f.nodes.length,1);
+  f.voice.stop();let stale;f.voice.toggle('old',()=>new Promise(r=>stale=r));f.voice.stop();stale('Starý článek');await tick();assert.equal(f.requests.length,1);
+});
+test('article load error is shown without a second click or a hidden retry',async()=>{
+  const f=fixture();f.voice.toggle('article',()=>Promise.reject(Error('Článek nedostupný')));await tick();assert.equal(f.voice.getSnapshot().error,'Článek nedostupný');assert.equal(f.requests.length,0);
+});

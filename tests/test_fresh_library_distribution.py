@@ -53,7 +53,7 @@ class LibraryDistributionTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(legacy.read_text(),"keep old host")
         voice=next(c for c in self.registry["components"] if c["id"]=="fresh-voice")
-        self.assertEqual(voice["version"],"2.0.0")
+        self.assertEqual(voice["version"],"2.0.1")
         for n in voice["files"]:self.assertEqual((self.host/n).read_bytes(),self.files[n])
     def test_wrong_hash_and_reference_are_rejected(self):
         self.assertNotEqual(self.call("--apply",sha="0"*64).returncode,0)

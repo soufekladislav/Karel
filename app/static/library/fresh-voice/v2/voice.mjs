@@ -1,4 +1,4 @@
-// Fresh Voice 2.0.0 — packaged Czech voice, no Engine or network text/audio.
+// Fresh Voice 2.0.1 — packaged Czech voice, no Engine or network text/audio.
 export function splitSpeech(text, limit = 180) {
   const clean = String(text ?? '').replace(/\s+/gu, ' ').trim();
   const chunks = [];
@@ -81,8 +81,8 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
     if (snapshot.activeId === id) { stop(id); return; }
     stop();
     if (!supported) { publish({...empty(),errorId:id,error:'Tento prohlížeč nepodporuje místní předčítání.'}); return; }
-    const chunks = splitSpeech(text);
-    if (!chunks.length) return;
+    const deferred = typeof text === 'function';
+    if (!deferred && !splitSpeech(text).length) return;
     const token = generation;
     let unlocked;
     try {
@@ -90,11 +90,15 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
       // Do not defer resume until after model download or RPC.
       unlocked = context.resume();
     } catch { publish({...empty(),errorId:id,error:'Zvuk nelze spustit. Zkus čtení znovu.'}); return; }
-    publish({...empty(),activeId:id,status:'Připravuji český hlas…'});
+    publish({...empty(),activeId:id,status:deferred?'Načítám článek…':'Připravuji český hlas…'});
     void (async () => {
       try {
-        await unlocked;
+        // Keep the original user gesture even if article text arrives asynchronously.
+        const [,loaded] = await Promise.all([unlocked,deferred?text():text]);
         if (token !== generation) return;
+        const chunks = splitSpeech(loaded);
+        if (!chunks.length) throw Error('Text článku není dostupný.');
+        publish({...empty(),activeId:id,status:'Připravuji český hlas…'});
         let next = synth(chunks[0]);
         for (let i=0;i<chunks.length;i++) {
           const result = await next;

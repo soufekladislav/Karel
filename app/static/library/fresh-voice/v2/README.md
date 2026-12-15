@@ -1,11 +1,12 @@
-# Fresh Voice 2.0.0 – pilot
+# Fresh Voice 2.0.1 – pilot
 
-Jeden balený český hlas Jirka (Piper); žádný Engine, žádné kredity, žádné nastavení, žádný mikrofon. Text již dostupný hostu se zpracuje pouze v prohlížeči. Nepoužívá SpeechSynthesis ani hlasy OS. Uživatel klikne na čtení/stop; další zpráva zastaví předchozí. Po navigaci na článek je nutný klik na Spustit předčítání (mobilní gesto). Neobsahuje získávání textu článků ani překlad.
+Jeden balený český hlas Jirka (Piper); žádný Engine, žádné kredity, žádné nastavení, žádný mikrofon. Text již dostupný hostu se zpracuje pouze v prohlížeči. Nepoužívá SpeechSynthesis ani hlasy OS. Uživatel klikne na čtení/stop; další zpráva zastaví předchozí. Pro článek předej funkci vracející Promise s textem: kliknutí odemkne Web Audio ihned a následně začne čtení bez druhého kliknutí. Host nesmí kvůli tomu znovu načíst chatový dokument. Získání a ověření článku zůstává na hostu; překlad není součástí.
 
 ```js
 import {createFreshVoice} from './voice.mjs';
 const voice=createFreshVoice({workerUrl:'/static/fresh-chat-ui/voice/2.0.0/worker.js', AudioContext:window.AudioContext||window.webkitAudioContext, Worker:window.Worker});
 button.onclick=()=>voice.toggle('stable-id',displayedText);
+// nebo voice.toggle('article-id',()=>hostLoadPublicArticleText());
 const unsubscribe=voice.subscribe(()=>render(voice.getSnapshot()));
 // host: stop(id) on unmount, stop() on navigation/close; unsubscribe
 ```
