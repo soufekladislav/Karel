@@ -20,7 +20,7 @@ from .github_workspace import workspace
 SCHEMA="fresh.karel.self_audit.v1"
 CAPABILITIES={
     "project_dashboard":"implemented","project_documentation":"implemented",
-    "github_issue_kanban":"implemented","github_board_status_write":"implemented",
+    "github_issue_kanban":"implemented","github_local_kanban":"implemented","github_issue_write":"implemented",
     "github_full_sync":"partial","github_delta_sync":"planned",
     "github_milestone_release_overview":"implemented","github_release_deployment":"planned",
     "fresh_chat_host":"implemented","fresh_chat_project_context":"implemented",
@@ -37,9 +37,9 @@ FINDINGS={
     "database_unavailable":"Ověř přístup k DB Karla.",
     "schema_incomplete":"Porovnej schéma s migracemi; nejdřív záloha.",
     "chat_not_verified":"Ověř Fresh Chat relaci v admin konzoli.",
-    "github_read_not_verified":"Ověř GitHub READ na skutečném Projectu.",
-    "github_write_not_verified":"Ověř zápis přetažením konkrétní karty.",
-    "github_snapshot_incomplete":"Prošetři GitHub Projects v2 oprávnění a stránkování.",
+    "github_read_not_verified":"Ověř GitHub READ na připojeném repozitáři.",
+    "github_write_not_verified":"Ověř skutečné uložení Issue na GitHub.",
+    "github_snapshot_incomplete":"Prošetři oprávnění repozitáře a stránkování Issues.",
     "github_snapshot_error":"Ověř příčinu poslední neúspěšné synchronizace.",
     "github_snapshot_stale":"Obnov zastaralé snímky GitHubu.",
     "github_snapshot_missing":"Pro připojené repozitáře načti první snímek.",
@@ -68,7 +68,7 @@ def audit(db, version, now=None):
             board=workspace(link)
             if not board["available"]:
                 counts["missing"]+=1
-            elif board["partial"] or board["projects_status"]!="ok":
+            elif board["partial"]:
                 counts["incomplete"]+=1
             if board["error"]:counts["errors"]+=1
             stamp=link.last_synced_at
