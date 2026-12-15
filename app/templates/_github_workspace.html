@@ -88,7 +88,7 @@
           <div class="dev-issue-detail">{% if gh_workspace.overview_only %}<a href="/projects/{{ project.id }}/github/detail?number={{ i.number }}">Načíst aktuální detail Issue</a>{% else %}<p class="preline">{{ i.body_excerpt or 'Bez popisu.' }}</p>{% endif %}
             <p><b>Issue:</b> {{ 'otevřené' if i.state=='open' else 'uzavřené' }}{% if i.state_reason %} · {{ i.state_reason }}{% endif %}</p>
             {% if i.assignees %}<p><b>Řeší:</b> {{ i.assignees|join(', ') }}</p>{% endif %}
-            {% if i.labels %}<p><b>Štítky:</b> {{ i.labels|join(', ') }}</p>{% endif %}
+            <p><b>Štítky:</b> <span class="dev-issue-labels">{{ (i.labels or [])|join(', ') }}</span></p>
             {% if i.updated_at %}<p><b>Aktualizace:</b> {{ i.updated_at[:10] }}</p>{% endif %}
             {% if github_can_move and i.movable %}<label>Přesunout do <select class="dev-move"><option value="">Vyber stav</option>{% for l in gh_workspace.lanes if l.key!=lane.key %}<option value="{{ l.key }}">{{ l.label }}</option>{% endfor %}</select></label>
             {% elif i.status_conflict %}<p>Konflikt pracovních štítků: ponech právě jeden platný štítek v editoru.</p>{% elif github_can_move %}<p>Uzavřené Issue nelze přesouvat. Znovu jej otevři v editoru, pokud je potřeba další práce.</p>{% endif %}

@@ -6,11 +6,12 @@ import json
 from datetime import datetime
 from urllib.parse import quote
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from ..models import GitHubRepoLink,Project,User,ProjectEvent
 from ..config import settings
 from .github_connector import GitHubSyncError,validate_repository,_issue
 from .github_issue_editor import load
-from .github_snapshot_codec import decode_snapshot,encode_snapshot
+from .github_snapshot_codec import decode_snapshot,encode_snapshot,GitHubSnapshotCodecError
 from .github_status import LANES,PREFIX,managed,move
 
 def digest(plan):
@@ -109,7 +110,7 @@ def apply(db,reader,owners,rows):
                 detail="Issue #"+str(row["number"])+" verified on GitHub"))
             db.commit()
             result["cleared"]+=1
-        except (GitHubSyncError,ValueError,TypeError,KeyError):
+        except (GitHubSyncError,GitHubSnapshotCodecError,SQLAlchemyError,ValueError,TypeError,KeyError):
             db.rollback()
             result["failed"]+=1
     return result

@@ -254,6 +254,8 @@ class GitHubReader:
             if res.status_code == 404:
                 raise GitHubSyncError("Repozitář nebyl nalezen nebo nemáš oprávnění (404).")
             raise GitHubSyncError("GitHub API vrátilo HTTP " + str(res.status_code) + ".")
+        if res.status_code == 204:
+            return None
         try:
             result = res.json()
             if endpoint == 'graphql' and isinstance(result,dict) and result.get('errors'):

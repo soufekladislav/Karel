@@ -55,7 +55,7 @@ def main():
                     "body_excerpt":"Podrobnosti testu"} for n in range(1,21)],
                     "documentation_excerpts":[{"path":"README.md","excerpt":"# Technický popis\n\n"+("Dlouhý dokument pro test scrollování.\n\n"*70)}],
                     "partial":{"projects":True},"projects_v2_status":"unavailable"})))
-            source=json.loads(db.new and next(x.snapshot_json for x in db.new if isinstance(x,GitHubRepoLink)))
+            source=json.loads(next(x.snapshot_json for x in db.new if isinstance(x,GitHubRepoLink)))
             db.add(Task(project_id=general.id,title="Testovací úkol",status="todo"))
             db.commit()
         # Simulated GitHub independent of DB, used by the real write/read-back route.
@@ -154,6 +154,13 @@ def main():
                                 assert remote[1]["labels"]==[{"name":"karel:status:"+target}],"Remote status not updated"
                                 page.reload(wait_until="domcontentloaded")
                                 assert page.locator('.dev-lane[data-lane="'+target+'"] .dev-issue[data-number="1"]').count()==1
+                                # External writer changes canonical labels; force a due cache refresh.
+                                remote[1]["labels"]=[{"name":"karel:status:ready"}]
+                                with SessionLocal() as db:
+                                    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==ids[0]))
+                                    link.last_synced_at=None;db.commit()
+                                page.reload(wait_until="domcontentloaded")
+                                page.wait_for_function("""()=>document.querySelector('.dev-issue[data-number="1"]').closest('.dev-lane').dataset.lane==='ready'""")
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                             if label.endswith("-staging"):

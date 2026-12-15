@@ -1,9 +1,9 @@
 # Karel — GitHub workflow a centrální Fresh Chat
 
-Původní verze 2.0.0-alpha.39-central-workspace (PR #25), aktualizováno pro 2.0.49 (PR #44). Pouze GitHub vývojové projekty
+Původní verze 2.0.0-alpha.39-central-workspace (PR #25), aktualizováno pro 2.0.50. Pouze GitHub vývojové projekty
 dostávají nový čtyřobrazovkový workflow; WordPress a obecné projekty nejsou
 v tomto kroku přepracovány. GitHub snapshot je časově označený, ne živé ověření.
-Kanban čte pouze Issues repozitáře. Pracovní stav je malá lokální mapa podle čísla Issue, zachovaná při obnově téhož repozitáře; nové otevřené položky jsou v Backlogu. Uzavřené Issues se zobrazují v Hotovo. Přesun karty nemění otevřenost Issue; vytvoření, editace, uzavření a metadata mají samostatný explicitní zápis do GitHubu s ověřením. Žádné GitHub Projects v2 ani jejich oprávnění nejsou pro běžnou práci potřeba. Staré stavy Projects se automaticky nemigrují; případné zbytky historického auditu se uklidí až po přejímce.
+Kanban čte pouze Issues repozitáře, jejich pracovní stav je štítek `karel:status:*` na GitHubu. Místní snímek je pouze čtecí cache; stará mapa 2.0.49 slouží jen pro jednorázovou migraci, nikdy nerozhoduje o sloupci. Viz `docs/GITHUB_ISSUE_WORKFLOW.md`. Uzavřené Issues se zobrazují v Hotovo, přesun karty sám Issue neuzavírá. GitHub Projects v2 nejsou potřeba.
 Milestones plánují vydání; GitHub Releases jsou historie publikací, nikoli
 doklad produkčního nasazení. Exon staging a ověření konkrétního buildu zůstávají #4/#17.
 

@@ -36,11 +36,13 @@
     lock(true);notify("Ukládám pracovní stav na GitHub…");
     try{
       const data=await post("move",{number:Number(card.dataset.number),lane:lane.dataset.lane,expected:card.closest(".dev-lane").dataset.lane,repository:board.dataset.repository});
-      if(data.refresh_required){notify(data.message);return;}
+      if(data.refresh_required){notify(data.message);location.reload();return;}
       lane.append(card);
       const old=card.querySelector("summary .dev-board-state");
       if(old)old.textContent=data.status;
       else {const small=document.createElement("small");small.className="dev-board-state";small.textContent=data.status;card.querySelector("summary").append(small);}
+      const labels=card.querySelector(".dev-issue-labels");
+      if(labels&&Array.isArray(data.labels))labels.textContent=data.labels.join(", ");
       const select=card.querySelector(".dev-move");
       if(select){
         select.replaceChildren(new Option("Vyber stav",""));
