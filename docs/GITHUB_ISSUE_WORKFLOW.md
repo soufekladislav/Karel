@@ -73,3 +73,18 @@ konflikt více štítků nejdřív opravit v editoru GitHub.
    stale-state konflikt, uzavření a znovuotevření. Opakovat na Ema.
 6. Zkontrolovat všechny repo, spustit scripts/github-sync.py.
    Produkční přejímka není nahrazena CI (mock GitHub).
+
+
+## Kanban UI 2.0.51
+Šest sloupců včetně Hotovo. Desktop využívá dostupnou šířku, menší
+obrazovky mají horizontální posun uvnitř nástěnky a výběr sloupce.
+Malá karta obsahuje pouze číslo, zkrácený název, případného řešitele
+a indikátor uzavření či konfliktu. Kliknutí otevře přístupný dialog;
+celé Issue, aktuální metadata a nejvýše prvních 20 komentářů se čtou
+přímo z GitHubu, bez uložení detailu do lokální databáze nebo browser
+storage; po zavření se obsah dialogu odstraní. Chyba načtení je viditelná,
+nepoužívá se zastaralý popis ze snímku. Přesun v dialogu používá stejnou
+ověřenou cestu jako drag/drop, obsah a open/closed stávající revizní
+editor; rozšířená metadata lze měnit ve všech nastaveních Issue.
+Během otevřeného dialogu se automatický reload pozastaví. Hotovo zobrazuje
+poslední načtené uzavřené Issues, starší lze najít filtrem Uzavřené.

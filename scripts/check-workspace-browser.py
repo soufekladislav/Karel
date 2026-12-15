@@ -59,7 +59,9 @@ def main():
             db.add(Task(project_id=general.id,title="Testovací úkol",status="todo"))
             db.commit()
         # Simulated GitHub independent of DB, used by the real write/read-back route.
-        remote={n:{"number":n,"title":"Testovací úkol "+str(n),"state":"open","body":"Podrobnosti testu","labels":[]} for n in range(1,21)}
+        remote={n:{"number":n,"title":"Testovací úkol "+str(n),"state":"open","body":"Podrobnosti testu","labels":[],"comments":1,"updated_at":"2026-12-15T10:00:00Z"} for n in range(1,21)}
+        remote[20]["state"]="closed"
+        source_snapshot["issues"][-1]["state"]="closed"
         definitions=set()
         class FakeGitHub:
             def __init__(self,**_):pass
@@ -74,6 +76,10 @@ def main():
                 if path.startswith("/repos/demo/Karel/issues/"):
                     parts=path.split("/");row=remote[int(parts[5])]
                     if len(parts)==6 and method=="GET":return copy.deepcopy(row)
+                    if len(parts)==6 and method=="PATCH":
+                        row.update(kwargs["data"]);return copy.deepcopy(row)
+                    if len(parts)==7 and parts[6]=="comments" and method=="GET":
+                        return [{"user":{"login":"qa"},"created_at":"2026-12-15T10:00:00Z","body":"Komentář ze zdroje"}]
                     if method=="POST" and parts[6]=="labels":
                         labels={x["name"] for x in row["labels"]};labels.update(kwargs["data"]["labels"]);row["labels"]=[{"name":x} for x in sorted(labels)];return row["labels"]
                     if method=="DELETE" and parts[6]=="labels":
@@ -120,6 +126,7 @@ def main():
                             page_errors.clear()
                             response=page.goto(origin+path,wait_until="domcontentloaded")
                             assert response and response.status==200, "HTTP "+str(response.status if response else "none")
+                            page.wait_for_load_state("networkidle")
                             assert page.locator("#karel-navigation").count()==1,"Duplicate/missing shared navigation"
                             assert page.locator("main.page").count()==1,"Missing page"
                             metrics=page.evaluate("""() => ({
@@ -141,19 +148,52 @@ def main():
                                 page.screenshot(path=str(output/f"{w}-docs.png"))
                             if label=="github-tasks":
                                 assert page.locator("input[type=search][name=q]").bounding_box()["width"]>=120,"Collapsed search input"
+                                assert page.locator(".dev-lane").count()==6,"Missing sixth lane"
+                                assert page.locator(".dev-lane[data-lane=done] h3").inner_text().startswith("Hotovo")
+                                board=page.locator("#dev-kanban")
+                                if w==1440:
+                                    assert board.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),"Six desktop lanes not visible"
+                                else:
+                                    page.locator("#dev-lane-jump").select_option("done")
+                                    page.wait_for_function("()=>document.getElementById('dev-kanban').scrollLeft>0")
+                                    page.locator("#dev-lane-jump").select_option("backlog")
                                 card=page.locator('.dev-issue[data-number="1"]')
                                 source=card.locator("xpath=ancestor::section[contains(@class,'dev-lane')]")
                                 assert card.get_attribute("draggable")=="true"
+                                assert card.locator("details").count()==0,"Expanded card markup returned"
                                 target="testing" if source.get_attribute("data-lane")!="testing" else "release"
                                 if w==1440:
                                     card.drag_to(page.locator('.dev-lane[data-lane="'+target+'"] h3'))
                                 else:
-                                    card.locator("summary").click()
-                                    card.locator(".dev-move").select_option(target)
+                                    card.locator(".dev-open-issue").click()
+                                    page.locator("#dev-dialog-data").wait_for(state="visible")
+                                    assert page.locator("#dev-dialog-body").inner_text().strip()==remote[1]["body"]
+                                    page.locator("#dev-dialog-move .dev-move").select_option(target)
+                                    page.locator("#dev-dialog-move button").click()
+                                    page.wait_for_function("()=>document.getElementById('dev-dialog-message').textContent.includes('potvrdil přesun')")
+                                    page.locator(".dev-dialog-header .dev-dialog-close").click()
                                 page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
                                 assert remote[1]["labels"]==[{"name":"karel:status:"+target}],"Remote status not updated"
+                                # Dialog always reads the current source, not a stale board excerpt.
+                                remote[1]["body"]="**Živý detail**\n\n- aktuální zadání"
+                                card.locator(".dev-open-issue").click()
+                                page.locator("#dev-dialog-data").wait_for(state="visible")
+                                assert page.locator("#dev-issue-dialog").is_visible()
+                                assert "Živý detail" in page.locator("#dev-dialog-body strong").inner_text()
+                                assert "Komentář ze zdroje" in page.locator("#dev-dialog-comments").inner_text()
+                                assert page.locator("#dev-dialog-lane").inner_text()==("K testování" if target=="testing" else "K nasazení")
+                                page.locator("#dev-dialog-edit-toggle").click()
+                                page.locator("#dev-dialog-edit input[name=title]").fill("Aktualizovaný úkol 1")
+                                page.locator("#dev-dialog-edit textarea").fill("Uloženo z dialogu")
+                                page.locator("#dev-dialog-edit button[type=submit]").click()
+                                page.wait_for_function("()=>document.getElementById('dev-dialog-message').textContent.includes('potvrdil uložení')")
+                                assert remote[1]["title"]=="Aktualizovaný úkol 1" and remote[1]["body"]=="Uloženo z dialogu"
+                                assert "Aktualizovaný úkol 1" in card.inner_text()
+                                page.locator(".dev-dialog-header .dev-dialog-close").click()
+                                assert not page.locator("#dev-issue-dialog").is_visible()
+                                page.wait_for_function("()=>document.getElementById('dev-dialog-body').textContent===''")
                                 page.reload(wait_until="domcontentloaded")
-                                page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\\\"1\\\"]').closest('.dev-lane').dataset.lane===target",arg=target)
+                                page.wait_for_function("(target)=>document.querySelector('.dev-issue[data-number=\"1\"]').closest('.dev-lane').dataset.lane===target",arg=target)
                                 page.wait_for_load_state("networkidle")
                                 # External writer changes canonical labels; force a due cache refresh.
                                 remote[1]["labels"]=[{"name":"karel:status:ready"}]
@@ -173,6 +213,8 @@ def main():
                         except Exception as exc:
                             import traceback
                             errors.append(f"{w} {label}: {traceback.format_exc()}")
+                            print(errors[-1],flush=True)
+                            page.wait_for_load_state("networkidle")
                     # Confirm the disabled state is actionable, not a blank drawer.
                     page.goto(origin+f"/projects/{ids[0]}?view=development",wait_until="domcontentloaded")
                     page.locator("#fresh-widget-chat-launcher").click()
