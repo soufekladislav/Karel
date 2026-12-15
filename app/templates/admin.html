@@ -21,7 +21,7 @@
 
         {% else %}
           <div class="system-list"><div><span>{{ 'GITHUB_READ_TOKEN' if name=='github_read' else 'GITHUB_PROJECTS_WRITE_TOKEN' }}</span><b>{{ 'Nastaveno' if (github_read_configured if name=='github_read' else github_write_configured) else 'Chybí' }}</b></div><div><span>Povolení vlastníci</span><b>{{ 'Nastaveno' if github_owners_configured else 'Chybí' }}</b></div>{% if name=='github_write' %}<div><span>Aktivace zápisu</span><b>{{ 'Ano' if github_write_enabled else 'Ne' }}</b></div>{% endif %}</div>
-          {% if name=='github_write' %}<p class="muted">Kontrola neprovádí změny v GitHubu. Skutečné oprávnění k zápisu potvrdí až přesun karty.</p>{% endif %}
+          {% if name=='github_write' %}<p class="muted">Kontrola neprovádí změny v GitHubu. Skutečné oprávnění k zápisu potvrdí až vytvoření nebo editace Issue. Přesun karty ukládá pouze místní pracovní stav.</p>{% endif %}
         {% endif %}
         <form method="post" action="/admin/integrations/check" class="form-grid">
           <input type="hidden" name="name" value="{{ name }}">
