@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createFreshVoice,splitSpeech} from '../app/static/library/fresh-voice/v2/voice.mjs';
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function fixture(){
+  const requests=[],nodes=[],workers=[];let resumes=0;
+  class Worker {constructor(){workers.push(this);} postMessage(data){requests.push(data);} terminate(){} }
+  class AudioContext {state='suspended';destination={};resume(){resumes++;this.state='running';return Promise.resolve();}createBuffer(){return {copyToChannel(){}};}createBufferSource(){const node={connect(){},disconnect(){},start(){nodes.push(node);},stop(){node.stopped=true;}};return node;}}
+  const voice=createFreshVoice({workerUrl:'/static/worker.js',Worker,AudioContext});
+  const answer=(i,extra={})=>workers.at(-1).onmessage({data:{id:requests[i].id,type:'audio',pcm:new Float32Array([0.3,0.2]),sampleRate:22050,...extra}});
+  return {voice,requests,nodes,workers,answer,get resumes(){return resumes;}};
+}
+test('short chunks preserve text and surrogate pairs',()=>{const text='Příliš žluťoučký kůň úpěl ďábelské ódy. '.repeat(30)+'🙂'.repeat(140); const chunks=splitSpeech(text);assert.ok(chunks.every(x=>x.length<=180&&!/[\uD800-\uDBFF]$/u.test(x)));assert.ok(chunks.length>1);});
+test('audio context starts in click, requests are local, old results ignored and stop works',async()=>{const f=fixture();f.voice.toggle('a','Pozdrav');assert.equal(f.resumes,1);await tick();assert.equal(f.requests[0].text,'Pozdrav');f.voice.toggle('b','Odpověď');await tick();f.answer(0);await tick();assert.equal(f.nodes.length,0);f.answer(1);await tick();assert.equal(f.nodes.length,1);assert.equal(f.voice.getSnapshot().activeId,'b');f.voice.toggle('b','Odpověď');assert.equal(f.nodes[0].stopped,true);assert.equal(f.voice.getSnapshot().activeId,null);});
+test('chunks play in order and finish; prefetch is bounded',async()=>{const f=fixture();const text='Ahoj. '.repeat(70);const chunks=splitSpeech(text);f.voice.toggle('a',text);await tick();assert.equal(f.requests.length,1);for(let i=0;i<chunks.length;i++){f.answer(i);await tick();assert.equal(f.nodes.length,i+1);assert.equal(f.requests.length,Math.min(i+2,chunks.length));f.nodes[i].onended();await tick();}assert.equal(f.voice.getSnapshot().activeId,null);});
+test('failure is visible and subsequent click can retry',async()=>{const f=fixture();f.voice.toggle('a','Ahoj');await tick();f.answer(0,{error:'Test error'});await tick();assert.equal(f.voice.getSnapshot().error,'Test error');f.voice.toggle('a','Ahoj');await tick();assert.equal(f.workers.length,2);f.answer(1);await tick();assert.equal(f.nodes.length,1);});
+test('missing audio capability fails without generating network activity',()=>{const voice=createFreshVoice({workerUrl:'/static/worker.js'});assert.equal(voice.supported,false);voice.toggle('a','Ahoj');assert.equal(voice.getSnapshot().errorId,'a');});

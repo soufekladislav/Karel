@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "voice": "cs-CZ-jirka-medium",
+  "assets": {
+    "jirka.onnx": {
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx",
+      "sha256": "cbd5c900acacc8e8cbecd64347abb8de39c00a9d3104bed06fee92e4f319efc8",
+      "bytes": 63201294
+    },
+    "jirka.onnx.json": {
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/cs/cs_CZ/jirka/medium/cs_CZ-jirka-medium.onnx.json",
+      "sha256": "fb38b1799b7354808227c065efa97b1ffa2b0cde59505babb56a36d35af9c637",
+      "bytes": 5025
+    },
+    "ort.wasm.min.js": {
+      "npm_path": "onnxruntime-web/dist/ort.wasm.min.js",
+      "sha256": "90533a3fd7006df7f897c0d63c468996da5c8e430e39964d92ebe586c4996614",
+      "bytes": 142930
+    },
+    "ort-wasm.wasm": {
+      "npm_path": "onnxruntime-web/dist/ort-wasm.wasm",
+      "sha256": "ebe7ec327f83aabc07e3b58487522481ccff10941f24182ab0428d0123652ff2",
+      "bytes": 9758086
+    },
+    "ort-wasm-simd.wasm": {
+      "npm_path": "onnxruntime-web/dist/ort-wasm-simd.wasm",
+      "sha256": "f533b5f21790563d7556c611c3835ac65848ee326da2689aac54ed7d9cc8c6a4",
+      "bytes": 10595041
+    },
+    "piper_phonemize.js": {
+      "npm_path": "@diffusionstudio/piper-wasm/build/piper_phonemize.js",
+      "sha256": "fef0c2fc442d24fdef5c7c7cc37d5da2314407640fe11ab1bfe347c723dff19b",
+      "bytes": 120714
+    },
+    "piper_phonemize.data": {
+      "npm_path": "@diffusionstudio/piper-wasm/build/piper_phonemize.data",
+      "sha256": "29f1025eb23a5b5c192cd14a6efbce4509402ff265405072ee6f7d1a09b78f8c",
+      "bytes": 18077249
+    },
+    "piper_phonemize.wasm": {
+      "npm_path": "@diffusionstudio/piper-wasm/build/piper_phonemize.wasm",
+      "sha256": "b777cd107a91d2bcc6a1ea46f2c26a662a7407394fe84589198aeaa83dd7a9d6",
+      "bytes": 635212
+    }
+  }
+}
