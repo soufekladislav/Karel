@@ -48,6 +48,33 @@ class LibraryCatalogTests(unittest.TestCase):
         self.assertIn("Globální atomická rezervace kapacity",spec)
         self.assertTrue(any(c["id"]==item["id"] for c in library_catalog.context_catalog()))
 
+    def test_incomplete_overlay_is_explicit_and_does_not_break_library(self):
+        import tempfile
+        from starlette.requests import Request
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            with patch.object(library_catalog,"LIBRARY_ROOT",root),patch.object(library_catalog,"DEVELOPMENT_ROOT",root/"fresh-development/v1"):
+                self.assertEqual(library_catalog.search_components(""),[])
+                self.assertFalse(library_catalog.health()["ok"])
+                self.assertIn("nedostupný",library_catalog.development_prompt())
+                (root/"manifest.json").write_text("{broken",encoding="utf-8")
+                self.assertEqual(library_catalog.context_catalog(),[])
+                engine=create_engine("sqlite+pysqlite:///:memory:")
+                Base.metadata.create_all(engine)
+                try:
+                    with sessionmaker(bind=engine)() as db:
+                        user=User(email="library@example.invalid",password_hash="x")
+                        db.add(user);db.flush()
+                        db.add(LibraryItem(owner_id=user.id,title="Vlastní podklad",category="design"))
+                        db.commit()
+                        req=Request({"type":"http","method":"GET","path":"/library","query_string":b"","headers":[],"scheme":"https","server":("example.invalid",443),"session":{}})
+                        with patch.object(main,"require_user",return_value=user),patch.object(main,"ctx",side_effect=lambda request,u,**kw:dict(request=request,user=u,app_name="Karel",**kw)):
+                            response=main.library_page(req,db=db)
+                        self.assertEqual(response.status_code,200)
+                        self.assertIn("Neúplná instalace Fresh Library",response.body.decode())
+                        self.assertIn("Vlastní podklad",response.body.decode())
+                finally:engine.dispose()
+
     def test_suggestions_do_not_expose_other_accounts(self):
         engine=create_engine("sqlite+pysqlite:///:memory:")
         Base.metadata.create_all(engine)

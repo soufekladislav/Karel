@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.53'
+APP_VERSION = '2.0.54'
 
 
 PROJECT_SPEC_KINDS = {
@@ -1693,6 +1693,7 @@ def library_page(request:Request,q:str='',page:int=1,db:Session=Depends(get_db))
     return templates.TemplateResponse('library.html',ctx(request,u,
         items=matches[(page-1)*30:page*30],components=components,query=q,
         development_prompt=library_catalog.development_prompt(),development_standard=library_catalog.development_standard(),
+        library_health=library_catalog.health(),
         result_count=len(matches)+len(components),own_count=len(matches),page=page,pages=pages,
         previous_url='/library?'+urlencode({'q':q,'page':page-1}),
         next_url='/library?'+urlencode({'q':q,'page':page+1}),
