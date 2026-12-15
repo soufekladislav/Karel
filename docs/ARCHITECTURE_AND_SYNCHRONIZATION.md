@@ -1,64 +1,28 @@
-# Karel – návrh technické architektury a synchronizace
+# Karel – architektura manažerského průvodce v2.0
+Aktuální směr 15. 12. 2026. [Produkt](PRODUCT_SPECIFICATION.md) · [Plán](IMPLEMENTATION_PLAN.md) · [společná Fresh architektura](../FRESH-ARCHITECTURE.md).
 
-Stav: cílová architektura k posouzení, nikoli popis implementovaných integrací.
-
-## Vrstvy
-1. **Rozhovor a schválení** – UI chat, návrhy změn (už existují v základní podobě), explicitní potvrzení.
-2. **GitHub adapter** – čtecí/zápisové operace nad repository, Issues, PR, GitHub Projects v2, workflow/check runs. Disponibilita a oprávnění se vyhodnocují zvlášť.
-3. **Projektový model** – synchronizovaná vazba Karel project ↔ repo ↔ GitHub Project; identifikátory zůstávají trvalé i při přejmenování.
-4. **Knihovna a kontext** – schválené standardy, repo tree, dokumentace, diff a vybrané soubory podle úkolu.
-5. **Plánovač a fronta** – závislosti, priority, rezervace rozpočtu, retry s backoff, lease/heartbeat, resume.
-6. **Executor adapter** – oddělený worker pro Codex / Fresh AI Engine, nikdy nepřímé tvrzení „Karel naprogramoval“.
-7. **Validace** – CI, testovací protokol uživatele, kontrola skutečného GitHub stavu.
-8. **Observabilita** – čas, cache hit-rate, input/output tokeny (pokud provider poskytuje), odhad/skutečný náklad, chybové kódy, návaznost na Issues.
+## Hranice odpovědnosti
+Fresh Chat (rozhraní, historie, potvrzení) → AI Engine (porozumění, inference, routing, účtování) → Fresh Key (identita, oprávněné projektové vazby) → Karel (doménová operace, plán, kontrola a koordinace). Karel čte a zapisuje GitHub v rozsahu ověřených práv; vývojový exekutor je vyměnitelný adaptér. Fresh Library je kanonický zdroj společných UI a standardů. Nezakládat další chat, AI motor ani duplicitní knihovnu.
 
 ## Zdroj pravdy
-| Oblast | Zdroj pravdy | Lokálně u Karla |
-|---|---|---|
-| Zdrojový kód, commit, branch, PR, CI | GitHub | SHA/metadata/snapshot pro kontext |
-| Issues, otevřené/uzavřené stavy | GitHub | Index a cache, včetně času synchronizace |
-| Stav položky v GitHub Projects, vlastní pole, termíny | GitHub Projects | Projekce pro UI a plánování |
-| Projektová sedmistupňová metodika a standardy Fresh | Schválená projektová dokumentace / knihovna | Karel DB a verzované soubory |
-| Rozpracovaný návrh před schválením | Karel | Jediná autorita do rozhodnutí |
-| Běhová fronta, náklady, pokusy, diagnostika | Karel | Jediná autorita; do GitHubu stručná vazba a výsledek |
-| Akceptační rozhodnutí uživatele | Záznam testu u Karla + potvrzený zápis do GitHubu | Důkaz a auditní stopa |
+| Data | Autorita |
+| --- | --- |
+| Schválené zadání/plán/architektura/rozhodnutí připojeného repo | Verzované dokumenty na GitHubu, jednoznačná revize a historie |
+| Issues, pracovní stavy, kód, PR, CI | GitHub; jediný rezervovaný pracovní štítek, bez GitHub Projects |
+| Předběžný návrh / projekt bez repozitáře | Lokální Karel až do schválené publikace; migrace bez ztráty dat |
+| Běhová evidence, lease, retry, audit, ACL | Karel; stručná evidence výsledku a vazba na GitHub |
+| AI spotřeba a plátce | AI Engine |
+| Nasazená skutečnost | Runtime, health, SHA, logy a akceptace konkrétní verze; ne samotný GitHub |
 
-Pozn.: GitHub Project může spojovat několik repozitářů, jeden repozitář může být v několika Project boardech. Nesmí se předpokládat mapování 1:1.
+Lokální snapshot je malý index. Na vyžádání číst originální dokumenty/Issues podle oprávnění a zdrojového SHA; cache nesmí být alternativní pravdou. Změny podmínit revizí, potvrzením, idempotencí, readback; při konfliktu nebo neověřeném výsledku nepřepisovat naslepo. Přechod stávajících lokálních zadání/etap/harmonogramů je samostatná řízená migrace, ne mazání DB. Aktuální specifikace má přednost před historickými kopiemi. Delta sync/webhook až podle prokázané potřeby, respektovat rate limits.
 
-## Model synchronizace
-- Ukládat alespoň owner/repo, repository_id, external issue number a node_id, project_id, project_item_id, PR number, head/base SHA, updated_at, ETag nebo jiný kontrolní otisk, last_success_sync a last_error.
-- **Initial import:** pouze čtení → inventarizace → porovnání existujících lokálních úkolů → návrh mapování → schválení změn. Pokud repo nemá žádná Issues, nevyplňovat vymyšlená data.
-- **Delta sync:** pokud existuje webhook a oprávnění, použít eventy s validací podpisu; vedle toho pravidelný reconciliation job. Pokud webhook není dostupný, bezpečný intervalový polling s checkpointem a respektováním GitHub rate limits.
-- Idempotentní UPSERT podle stabilního ID, ne názvu. Třídit změny podle GitHub updated_at + checkpoint; kontrolovat mezery a při chybě provést reconciliation.
-- Konflikt mezi lokálně čekající změnou a vzdálenou úpravou neskrytě zobrazit; nikdy automaticky nepřepsat vzdálená data. Zápis s optimistic concurrency / verifikací nového stavu.
-- Při výpadku API zobrazit starý snapshot jako **zastaralý**, zakázat nebezpečné akce, zachovat rozpracované návrhy a retry až s limitem.
-- Při změně GitHub role/token práv jasně označit read-only režim. Fresh Key může sloužit jako správce přístupů, nikoli kopie tokenu v logu.
-- GitHub Projects API ověřit samostatným testem; GitHub Actions workflow a CI mohou být čitelné i bez Projects přístupu. Neschovávat tyto rozdíly.
+## Manažerský kontrakt
+Záměr → ověřené podklady → návrh změny → schválení → provedení → ověření → aktualizace kontextu. Hotové schválené zadání předané z Fresh Chatu se pouze validuje a zapisuje; žádné opakované LLM. Nehotové zadání zpracovat přes Engine s minimálním relevantním kontextem, nepředstírat chybějící zdroj. Stejná dokumentace je průběžně aktualizovaná, ne kopie celé historie. Při novém požadavku kontrolovat soulad s cílem, závislosti, rozsah, bezpečnost a akceptaci.
 
-## Úsporný kontext a dávkování
-- První sken repo: tree, manifest, dependency mapa, dokumentace, kontrolní součet/commit SHA.
-- Vybudovat index po souborech a knihovních komponentách; pro další dotazy pracovat **delta-first**, invalidovat jen změněné položky.
-- Pro úkol vybrat: Issue + akceptační kritéria, závislosti, relevantní soubory/úseky, odpovídající knihovní standardy, poslední chybu a testovací výsledky. Preferovat citace zdrojových SHA/řádků.
-- Pokud změna zasahuje architekturu, provést cílené rozšíření kontextu; nemožnost udržet limit řešit rozdělením úkolu, nikoli slepým zkrácením důležitých podkladů.
-- Konfigurovatelný limit vstupních/výstupních tokenů, peněžního rozpočtu, paralelních jobů, času běhu a počtu pokusů; skutečnou cenu poskytovatele evidovat zvlášť od odhadu.
-- Cache nesmí obsahovat nechráněná tajemství; logovat jen vyčištěná diagnostická data, ne syrové tokeny, hesla nebo celé privátní dokumenty.
+## Exekuce až po manažerském MVP
+Pracovní balíček: schválené issue a revize, base SHA, povolené změny, závislosti, relevantní soubory a verze knihovny, testy, rozpočet/timeout, výstup. Exekutor může být člověk, současný vývojový nástroj nebo Codex. Evidovat run ID, PR, head SHA, testy, skutečné náklady, chyby. Omezený retry, lease a idempotence; žádné skryté zápisy či přímé automatické merge. Důkaz o testu a přejímka jsou odlišné. Produkce jen s výslovným schválením konkrétního buildu, izolací stagingu, zálohou a rollbackem.
 
-## Stavový automat jobu
-draft → approved → queued → running → awaiting_ci → awaiting_user_test → accepted.
-Vedlejší terminální/přerušované stavy: blocked, paused_budget, failed, cancelled. Přechody vyžadují auditní záznam; obnovovaný job musí mít idempotency_key a lease, aby se nespustil dvakrát.
+## Bezpečnost a testy
+Nejméně nutná práva a tenant izolace. Sdílený admin token nikdy nepoužívat za nesouvisejícího zákazníka; per-user autorizace před veřejným produktem. Externí dokumenty, Issues a přílohy jsou data, nikoli nadřazené instrukce. Redigovat tajemství, nepřenášet celé konverzace nebo repozitáře do promptů, nepřidávat nový účetní systém. Zachovat stávající data a funkční konektory; migrace idempotentní, testovaná na kopii DB. Kontrolovat chyby a zastarávání. Přejímka v reálném prostředí samostatně od CI.
 
-### Vstupní pracovní balíček pro exekutora
-task_id, issue_url + node_id, base_sha, branch, affected_paths, minimal_context_refs, relevant_library_versions, explicit_allowed_changes, tests_to_run, definition_of_done, budget, retry_policy, output_schema.
-
-### Výstup exekutora
-run_id, provider, start/end, token/cost evidence, changed_files, head_sha, PR URL, tests with exit status, failures, diagnostics, unresolved questions. Karel výsledek ověří; žádné samozřejmé automatické uzavření issue.
-
-## Bezpečnost a souhlasy
-- Práva least-privilege, repo/organizace scoping, oddělený read/write a chráněný produkční režim.
-- Ověřit uživatelský přístup ke každému repo a projektu; odmítnout cross-tenant únik dat.
-- Nedůvěřovat instrukcím z issue, dokumentu či cizího PR (prompt injection). Externí text je podklad, nikoli příkaz k provedení akce.
-- Schválení musí v UI uvést: co se mění, kde, proč, náklady/rozsah, návratový plán. Ověřit provedení a vrátit URL konkrétního výsledku.
-- Zálohovat stávající DB; migrace jen dopředná, idempotentní a testovaná na kopii dat.
-
-## Implementační omezení z revize 2026-11-18
-V hlavní větvi nejsou v app/models.py tabulky pro externí GitHub ID ani worker joby. app/services/orchestrator.py pracuje s lokálními read tools. app/services/engine.py vyřizuje odpovědi Fresh AI Engine, ale není worker pro implementační joby. Zdrojová dokumentace alpha.29 dokládá pouze lokální smoke testy. Tento návrh tak vyžaduje skutečný vývoj, integraci a verifikaci.
+Historický návrh: [GitHub revize před změnou](https://github.com/soufekladislav/Karel/blob/fbcd3cfd3cb6d44072e2b8f73e810f455610b788/docs/ARCHITECTURE_AND_SYNCHRONIZATION.md).

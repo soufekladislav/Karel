@@ -1,3 +1,5 @@
+> **Aktuální produktový směr 15. 12. 2026:** [Karel – manažerský průvodce](docs/PRODUCT_SPECIFICATION.md) · [realizační plán](docs/IMPLEMENTATION_PLAN.md) · [architektura](docs/ARCHITECTURE_AND_SYNCHRONIZATION.md). Nejprve dokončit řízení zadání a plánování (M1–M2), potom Codex, staging a release. Níže jsou historické technické informace; při rozporu mají uvedené dokumenty přednost.
+
 # Karel – projektový manažer a orchestrátor vývoje
 
 > **Fresh Library – závazný vývojový standard:** [standard](app/static/library/fresh-development/v1/README.md), [prompt](app/static/library/fresh-development/v1/prompt.txt), [manifest](app/static/library/manifest.json). Každý vývoj začíná knihovnou, ne duplikací komponent.

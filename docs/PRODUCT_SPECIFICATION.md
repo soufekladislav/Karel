@@ -1,58 +1,31 @@
-# Karel – závazné produktové zadání (návrh 2026-11-18)
+# Karel – produktová specifikace v2.0
+**Rozhodnutí vlastníka 15. 12. 2026. Aktuální závazný produktový směr.** Nahrazuje specifikaci z 18. 11.; stav implementace je oddělený od cíle. [Realizační plán](IMPLEMENTATION_PLAN.md) · [Architektura](ARCHITECTURE_AND_SYNCHRONIZATION.md) · [Epic #1](https://github.com/soufekladislav/Karel/issues/1).
 
-**Stav:** cílová produktová specifikace, průběžně ověřovaná v projektu. Původní dokumentační PR #2 byl sloučen 18. 11. 2026. Sloučení do kódu **není** schválením znění v aktuální projektové databázi ani důkazem hotových funkcí.
-**Úloha:** projektový manažer a orchestrátor vývoje pro Fresh Crackers. Karel **není programátor** ani náhrada GitHubu, Codexu nebo Fresh AI Engine.
+## Poslání a zákazník
+Karel je AI manažerský průvodce digitálním produktem. Pomáhá člověku s nápadem, který nemusí znát programování, GitHub ani správu serveru, proměnit obchodní záměr ve funkční, otestovanou a dlouhodobě udržovanou aplikaci. Prvním zákazníkem je Fresh Crackers a pilotním projektem Karel sám. Komunikace primárně česky, architektura počítá s jazykem uživatele. Uživatel vlastní produkt, rozhoduje o cílech, prioritách, rozpočtu a přejímce; Karel udržuje kontinuitu, připravuje a koordinuje práci, hlídá důslednost. Není IDE, programátor ani nový AI motor.
 
-## Obchodní cíl
-Snížit čas majitele věnovaný operativnímu řízení vývoje, počet opakovaných analýz a spotřebu tokenů, omezit chybné nebo nedokončené implementace. Výstupem musí být funkční a testované projekty, nikoli líbivá administrace nebo množství vygenerovaných dokumentů.
+## Cílový manažerský proces
+1. Pochopit projekt: vedený dialog, uživatelé, problém, účel, výsledný produkt, obchodní cíl, funkce, omezení, nejasnosti a kritéria úspěchu. Nejprve dohoda o produktu, ne technické formuláře.
+2. Připravit projekt: existující repo načíst a auditovat, nové bezpečně založit/připojit; vyjasnit architekturu, UX, integrace, data, oprávnění, Fresh Library a rozsah. Schválit dokumentaci.
+3. Naplánovat realizaci: etapy, funkční výstupy, závislosti, priority, odpovědnosti, odhady a akceptace. Z plánu připravit malé jednoznačné Issues, žádné duplicity. Rozlišit skutečný stav od cíle, neschválený návrh od závazku.
+4. Řídit vývoj: zadat schválenou práci člověku či AI exekutoru (Codex nebo jiný adaptér); předat přesný kontext, zdrojový SHA, standardy a kritéria. Kontrolovat rozsah, změny, PR, závislosti a blokace. Nové požadavky posoudit proti schválenému cíli; při změně rozsahu aktualizovat stejnou dokumentaci po souhlasu.
+5. Řídit testování: automatické testy, ověřený build, izolovaný staging, testovací scénář v jazyce uživatele, přejímka a návrat k opravě. Bez ověření nelze vykazovat hotovo.
+6. Řídit nasazení: explicitní souhlas s konkrétním buildem, záloha, migrace podle potřeby, release, kontrola skutečného SHA/health a rollback.
+7. Řídit provoz a rozvoj: monitoring, incidenty bez duplicit, náklady, bezpečnost a návrhy další práce.
 
-## Zásady (závazné)
-1. GitHub je hlavní zdroj pravdy pro repozitáře, kód, Issues, Pull Requesty, GitHub Projects, historii změn a CI výsledky. GitHub Projects (plánování/stavy) a GitHub Actions (CI/pipeline) jsou odlišné zdroje.
-2. Karel používá vlastní databázi pro uživatelský dialog, návrhy před schválením, běhy fronty, diagnostiku, účetní náklady, cache a pracovní snapshoty. Nesmí v ní vzniknout druhá nesynchronizovaná pravda o Issues.
-3. Při připojení stávajícího projektu se nejprve provede bezpečný **read-only import**, audit stavu a návrh mapování. Případné zápisy, přesuny a uzavírání stávajících Issues vyžadují schválení.
-4. Každá změna uživatelem řízených dat a každé nasazení je návrh → schválení → provedení → ověření skutečného výsledku. Žádný automatický merge do main ani produkční release bez výslovného souhlasu.
-5. Z jednoho schváleného zadání vznikají malé, samostatně testovatelné úkoly s cílem, vstupy, závislostmi, očekávaným výsledkem a rozpočtem. Karel předává Codexu/workeru jen nutný kontext.
-6. „Dokončeno“ znamená prokazatelně otestováno a přijato; vytvořený commit nebo Pull Request není akceptace.
-7. Karel musí přiznat chybějící přístup, nečitelné soubory, konfliktní stavy, skutečné limity a neúspěšné běhy. Nikdy nehlásí neprovedenou práci jako hotovou.
+## Paměť a dokumentace
+Pro připojený GitHub projekt jsou schválené produktové zadání, realizační plán, architektura, rozhodnutí, standardy, kód, Issues a jejich stavy v GitHubu. Používat existující dokumenty, ne mechanicky zakládat osm kopií. Rozpracované návrhy před připojením nebo schválením mohou být v Karlovi; po publikaci je autoritativní potvrzená revize GitHubu. Lokální údaje nesmějí tichým přepsáním převážit nad GitHubem. Dokumenty musí být úplné dle potřeby; krátká projektová karta není kompletní specifikace. Kontext vybírat podle úkolu, s odkazy a SHA, chybějící údaje označit; neztratit rozhodnutí zkrácením promptu. U nového projektu bez repozitáře zachovat schválený lokální základ až do řízeného přenosu.
 
-## Uživatel a UX
-- Hlavní uživatel je vlastník projektu s obchodní vizí, bez nutnosti znalosti programování. Karel komunikuje česky a srozumitelně.
-- Jedno hlavní chatové rozhraní pro rozbor, návrhy a schválení; vedle něj přehled projektu, fronty, blokací, testů a nákladů. Nepřidávat pro každé pravidlo nové tlačítko.
-- Responzivní mobil/desktop, jednotné prvky z knihovny, styl Poppins podle již přijatých UX pravidel.
-- U každého tvrzení o stavu zobrazit zdroj, čas poslední synchronizace a odkaz do GitHubu; rozlišovat „návrh“, „čeká na test“, „ověřeno“, „nevíme“.
+## Rozdělení práce a zdroje
+Fresh Chat je jediná společná komunikace, AI Engine jediná AI inteligence a billing, Fresh Key identity/vazby, Fresh Library závazné komponenty a vývojový standard. Karel vlastní doménové řízení, autorizaci operací, návrhy, audit a běhové důkazy. GitHub Issues a štítky karel:status:* jsou jediný pracovní stav; žádné GitHub Projects ani duplicitní lokální Tasks pro repozitář. Uživatel, lidé i AI pracují nad stejným zdrojem. Přímý zápis a synchronizaci ověřovat. Samostatné uživatelské autorizace a bezpečné scope jsou nutné před komercializací, nikoli náhrada interního pilotu.
 
-## Hlavní schopnosti (požadavky)
-**R1. Převzetí existujícího projektu:** navázání repozitáře, zjištění default branche a přístupových práv; čtení README, dokumentace, manifestu, struktury kódu, otevřených i uzavřených Issues, PR, projektových položek/fieldů, commitů a dostupných CI běhů. Žádné vytváření duplicit při opakovaném importu. Je-li GitHub Projects API nedostupné, přiznat omezení a nezaměňovat za Issues.
+## UX a autonomie
+Přehled (cíl, etapa, blokace, další krok); Zadání (schválené dokumenty a rozhodnutí); Vývoj (plán, Issues, Kanban); Testování a nasazení; Provoz. Fresh Chat napříč, knihovna společná. Technické detaily na vyžádání, žádné nové samostatné obrazovky bez funkční potřeby. Karel samostatně vyřeší běžná rozhodnutí v odsouhlasených pravidlech, zásadní dopady, náklady a změny rozsahu konzultuje. Schválení má konkrétní scope; nevyžadovat duplicitní potvrzení téže operace, neobcházet ACL. Produkce vždy samostatný souhlas a ověřený rollback. Uživateli nezastírat blokace, náklady ani nefunkční integrace.
 
-**R2. Projektová mapa a dokumentace:** z existujících autoritativních zdrojů a rozhovoru vytvořit strukturovaný stručný popis obchodního cíle, uživatelů, rozsahu, architektury, integrací, omezení, rozhodnutí, testování a plánovaného vývoje. Udržovat změnovou historii a odkazy na zdroje; nikdy nekopírovat celé původní zadání do jediného pole.
+## Přejímka prvního manažerského MVP
+Na vlastním projektu Karla: uživatel v češtině vysvětlí produkt, Karel vytvoří nebo převezme úplné zadání, předloží rozdílový návrh, po souhlasu uloží a ověří autoritativní dokumentaci, sestaví funkční plán a navázané Issues s akceptací/závislostmi, umí určit jediný další vhodný úkol, odhalit rozpor, změnu cíle i blokaci. Jiný chat nebo vývojář pracuje nad týmž zadáním. Uživatel nemusí nic ručně přepisovat. Ověřit i neúspěšný zápis, konflikt, chybějící oprávnění a obnovu. **Teprve potom automatizovat předání Codexu a celý testovací/release cyklus.** Do té doby může implementaci dělat současný vývojový nástroj. WordPress je pozdější specializovaný adaptér, ne paralelní P0 produkt. Průběžná stabilizace existujících funkcí a bezpečnost jsou výjimkou z odkladu.
 
-**R3. Projektový dialog:** rozlišovat potvrzené skutečnosti, pracovní hypotézy a otevřené otázky. Nejdřív analyzovat, potom navrhnout změny; u komplexního zadání neprovádět předčasný zápis. Předložit přiměřeně stručný návrh k jednomu schválení.
+## Ekonomika a měření
+Měřit čas majitele na operativu, opakované požadavky, skutečné náklady AI z Engine, náklady realizace a provozu, počet neúspěšných přejímek, dobu k výsledku. Žádné smyšlené odhady nebo termíny; rozpočet, čas a pokusy omezit před spuštěním exekuce. Produkční funkce potvrzovat důkazem, ne PR/CI.
 
-**R4. Knihovna:** použít verzované standardy, schválené komponenty, UX, API kontrakty, bezpečnostní a vývojové postupy napříč projekty. Načítat jen relevantní položky. Povýšení nové komponenty do sdílené knihovny podmínit testem a schválením.
-
-**R5. Sedm etap:** zachovat současné názvy z app/services/workflow.py: Zadání → Analýza → Architektura a UX → Plánování → Vývoj → Závěrečné ověření → Nasazení a uzavření. Etapy jsou **řídicí proces**, ne seznam tlačítek. Úkoly, závislosti, termíny, odpovědnosti a akceptační kritéria se promítají do GitHub Issues a GitHub Projects; průběžné testy běží během vývoje.
-
-**R6. Backlog a harmonogram:** navrhovat priority a realistické termíny, přebírat existující Issues a jejich stavy, navrhovat přesuny v GitHub Projects. Blokovaný úkol nespouštět; po změně předchůdce přepočítat plán. Odhad není slib.
-
-**R7. Fronta a dávkování:** řídit vykonávací joby po malých dávkách. Pro každou dávku uložit identitu issue, branch, commit SHA, vstupní snapshot, související soubory, testy, cenu/spotřebu, počty pokusů, timeout, chybu, stav, návaznosti a bezpečný bod pokračování. Při překročení limitů pauza, nikoli nekonečný retry.
-
-**R8. Exekutor:** Codex nebo Fresh AI Engine dostanou smluvně definovaný pracovní balíček; Karel realizaci sleduje, ale netvrdí, že sám píše kód. Vytvořený PR se propojí s Issue a během fronty; uchovává se diff, výsledky testů a odkazy.
-
-**R9. Testování:** automatické testy jsou podmínkou předání uživateli, ale **reálné uživatelské testování** je zdrojem akceptace. Karel zaznamená testovací scénář, prostředí, očekávání, skutečný výsledek, chybu a výsledek; z neúspěchu vytvoří opravný úkol a vrátí ho do fronty. Stav Issue/Project se změní až po schválení a úspěšném zápisu do GitHubu.
-
-**R10. Přehled:** jedna obrazovka musí říci: co běží, co čeká, proč je úkol blokován, co je připravené k testu, poslední úspěšná synchronizace, kolik bylo pokusů, orientační ETA pouze s podklady, skutečné/odhadované náklady a další doporučený krok.
-
-## Kritéria úspěchu pilotu
-- Existující repozitář s Issues lze převzít opakovaně bez duplicit a bez nechtěných zápisů.
-- Karel z něj připraví přezkoumatelný stručný plán a navrhne rozdílové změny.
-- Uživatel schválí jeden konkrétní Issue; vytvoří se nejvýše jeden navázaný job s omezeným kontextem.
-- Po přerušení job bezpečně naváže bez opětovného čtení celého repozitáře.
-- Výsledek má PR, testovací výstup a srozumitelnou historii; neúspěšný test vrací úkol do opravy.
-- GitHub a UI po synchronizaci zobrazují stejný dohledatelný stav, případné konflikty se označí.
-- U běhu je dohledatelná spotřeba, počet pokusů a důvod případného zastavení.
-
-## Co není součástí prvního MVP
-Plně autonomní vývoj bez kontroly, automatický merge/release, obecná náhrada GitHub Projects, vlastní kompletní IDE, nový velký design systém ani pokus nahradit Codex. Zvyšování složitosti jen tehdy, když prokazatelně snižuje náklady nebo čas.
-
-## Stav podle repo při revizi
-Doloženo v kódu/dokumentech: projektový chat, schvalované zápisy, projektová mapa, lokální úkoly, knihovna, sedm etap, čtení vybraných příloh a základní výběr kontextu (alpha.27–29). **Částečně doloženo po 20. 11. 2026:** GitHub read-only konektor s omezeným snapshotem, čtením vybraných dokumentů a nově i po dávkách načítaného kódu, porovnávání větví a testů; chatový návrh oddělených polí zadání s čekající akcí pro schválení. **Nedoloženo jako hotové:** úplný automatický audit každého souboru, obousměrná synchronizace Projects/Issues/PR, GitHub write/merge, Codex executor, staging/produkční deploy, skutečné akceptační testy a řízená fronta. Produkční provoz nové verze vyžaduje samostatné ověření.
+Historické znění: [revize 18. 11. v GitHubu](https://github.com/soufekladislav/Karel/blob/fbcd3cfd3cb6d44072e2b8f73e810f455610b788/docs/PRODUCT_SPECIFICATION.md).
