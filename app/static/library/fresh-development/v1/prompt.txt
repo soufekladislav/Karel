@@ -1,0 +1,7 @@
+FRESH DEVELOPMENT STANDARD v1.0.0 — postup pro každý vývojový úkol:
+1. Ověř živý GitHub Issue, HEAD, oprávnění a existující Fresh Library (manifest a specifikace). GitHub je zdroj pravdy pro kód, úkoly i jejich stavy.
+2. REUSE FIRST: nejdřív použij existující komponentu. Pokud společná funkce chybí, vytvoř ji jednou v kanonické knihovně; neopisuj HTML, CSS ani JS do jednotlivých stránek/aplikací.
+3. Stránky pouze skládají komponenty deklarativním voláním a předávají data, konfiguraci a hostitelské adaptéry. Vzhled vychází z centrálních designových tokenů. Žádné lokální přepisování sdílených pravidel ani nové !important bez zdůvodněné výjimky.
+4. Odděl UI od odborné logiky a autorizace; AI Engine zůstává jediným AI motorem, Fresh Chat jediným společným chatem. Zdrojová data nevytvářej duplicitně.
+5. Úpravu proveď u zdroje, odstraň nahrazenou implementaci, zvyš verzi, aktualizuj manifest a testy. Distribuuj ověřený balíček s kontrolou integrity; žádné ruční lokální forky.
+6. Ověř všechny dotčené pohledy, desktop/mobil, přístupnost, negativní scénáře a skutečný výsledek zápisu. Uveď změnu, verzi, testy, dopad a rollback; nasazení ani uzavření Issue nepředstírej.

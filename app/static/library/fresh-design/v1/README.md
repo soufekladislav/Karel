@@ -1,0 +1,2 @@
+# Fresh Design 1.0.0
+Jeden kanonický zdroj fontu, základní barevnosti a typografických tokenů. Host načte tokens.css právě jednou před svými a ostatními styly. Font je deklarován pouze zde (zdroj fontu a fallback). Host CSS používá var(--fc-font-family), var(--fc-color-primary), var(--fc-color-secondary), var(--fc-type-*) a radius tokeny. Typografický adaptér zatím zůstává kvůli kompatibilitě; není zdrojem hodnot. Nezaměňovat barvu značky s barvami jednotlivých stavů. Další hosté se připojí po samostatné přejímce.

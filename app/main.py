@@ -57,7 +57,7 @@ from .bootstrap import initialize_app, bootstrap_state
 app = FastAPI(title='Karel 2.0')
 app.add_middleware(SessionMiddleware, secret_key=settings.secret, https_only=settings.https_only, same_site='lax')
 BASE = Path(__file__).resolve().parent
-templates = Jinja2Templates(directory=str(BASE / 'templates'))
+templates = Jinja2Templates(directory=[str(BASE / 'templates'), str(BASE / 'static')])
 app.mount('/static', StaticFiles(directory=str(BASE / 'static')), name='static')
 
 
@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.51'
+APP_VERSION = '2.0.52'
 
 
 PROJECT_SPEC_KINDS = {
@@ -1692,6 +1692,7 @@ def library_page(request:Request,q:str='',page:int=1,db:Session=Depends(get_db))
     token=request.session.setdefault('library_search_csrf',secrets.token_urlsafe(32))
     return templates.TemplateResponse('library.html',ctx(request,u,
         items=matches[(page-1)*30:page*30],components=components,query=q,
+        development_prompt=library_catalog.development_prompt(),development_standard=library_catalog.development_standard(),
         result_count=len(matches)+len(components),own_count=len(matches),page=page,pages=pages,
         previous_url='/library?'+urlencode({'q':q,'page':page-1}),
         next_url='/library?'+urlencode({'q':q,'page':page+1}),

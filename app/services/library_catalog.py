@@ -4,9 +4,39 @@ The catalogue is not an installer. External sources are links, not vetted code.
 Account library entries remain private and are searched only for their owner.
 """
 import unicodedata
+from pathlib import Path
 from urllib.parse import urlencode
 
+LIBRARY_ROOT = Path(__file__).resolve().parents[1] / 'static' / 'library'
+DEVELOPMENT_ROOT = LIBRARY_ROOT / 'fresh-development' / 'v1'
+
+def development_prompt():
+    return (DEVELOPMENT_ROOT / 'prompt.txt').read_text(encoding='utf-8').strip()
+
+def development_standard():
+    return (DEVELOPMENT_ROOT / 'README.md').read_text(encoding='utf-8').strip()
+
 BUILTIN_COMPONENTS = (
+    {
+        "id":"fresh-development","title":"Fresh Development – vývojový standard","version":"1.0.0",
+        "category":"Standard / architektura a vývoj","status":"závazný standard · první adopce Karel",
+        "description":"Reuse first: jeden zdroj komponent, deklarativní skládání stránek, centrální design, verzování a ověřené změny. Povinný prompt pro vývoj.",
+        "tags":("vývojový standard","prompt","architektura","shortcode","komponenta","Codex"),
+        "source":"https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-development/v1",
+        "source_label":"Fresh Library · kanonický standard",
+        "spec":"/static/library/fresh-development/v1/README.md",
+        "assets":({"label":"Prompt","url":"/static/library/fresh-development/v1/prompt.txt"},),
+    },
+    {
+        "id":"fresh-design","title":"Fresh Design – centrální designové tokeny","version":"1.0.0",
+        "category":"UI / design","status":"kanonický balíček · adopce Karel",
+        "description":"Jedna definice fontu, barev značky, typografických tokenů a základních poloměrů; host používá CSS proměnné.",
+        "tags":("design","tokeny","font","barevnost","CSS"),
+        "source":"https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-design/v1",
+        "source_label":"Fresh Library · kanonické tokeny",
+        "spec":"/static/library/fresh-design/v1/README.md",
+        "assets":({"label":"CSS","url":"/static/library/fresh-design/v1/tokens.css"},),
+    },
     {
         "id": "fresh-search-filter",
         "title": "Fresh Search Filter",

@@ -1,7 +1,7 @@
 /* Fresh typography v1 — Fresh Chat static/account.css reference.
    Karel keeps its workflow layout, readable text and semantic hierarchy. */
-:root{--fc-type-base:14px;--fc-type-ui:13px;--fc-type-meta:12px;--fc-type-h3:15px;--fc-type-h2:16px;--fc-type-h1:clamp(23px,3vw,30px);--fc-line-height:1.55;font-family:Poppins,system-ui,sans-serif;font-size:var(--fc-type-base);line-height:var(--fc-line-height);font-synthesis:none}
-html,body{font-family:Poppins,system-ui,sans-serif;line-height:var(--fc-line-height);font-size:var(--fc-type-base)}
+:root{font-family:var(--fc-font-family);font-size:var(--fc-type-base);line-height:var(--fc-line-height);font-synthesis:none}
+html,body{font-family:var(--fc-font-family);line-height:var(--fc-line-height);font-size:var(--fc-type-base)}
 button,input,textarea,select{font-family:inherit}
 .page .hero-row h1,.page .view-head h1,.page .container h1,.page .content-view h1{font-size:var(--fc-type-h1);line-height:1.25;font-weight:650;letter-spacing:-.03em}
 .page h2{font-size:var(--fc-type-h2);line-height:1.4;font-weight:650}

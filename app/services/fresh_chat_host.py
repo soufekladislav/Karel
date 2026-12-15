@@ -303,7 +303,7 @@ def authorize_context(db, body: dict, get_role) -> dict:
     if github_mode:
         count=board["open_count"] if board["available"] else None
         tasks=[]
-    from .library_catalog import context_catalog
+    from .library_catalog import context_catalog, development_prompt
     from ..models import LibraryItem
     own_library=db.scalars(select(LibraryItem).where(LibraryItem.owner_id==user.id).order_by(LibraryItem.id.desc()).limit(12)).all()
     snapshot = {
@@ -324,6 +324,7 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "github_snapshot_available":board["available"],"github_snapshot_partial":board["partial"],
         "github_snapshot_time":board["fetched_at"],
         "reusable_components": context_catalog(),
+        "development_standard": development_prompt(),
         "account_library": [{"title":str(i.title or "")[:120],"category":str(i.category or "")[:80]} for i in own_library],
         "library_url": "/library",
         "work_api": "read-only; no writes or deployment"

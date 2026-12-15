@@ -13,8 +13,17 @@
     {% if query %}<a href="/library">Zrušit filtr</a>{% endif %}<span>{{ result_count }} výsledků</span>
   </div>
   <script defer src="/static/library/fresh-search-filter/v1/search-filter.js"></script>
+  <section class="card" id="component-fresh-development"><h2>Vývojový standard Fresh Library · v1.0.0</h2>
+    <p>Nejdřív knihovna, potom vývoj. Jedna komponenta, jeden zdroj; aplikace ji pouze skládají a konfigurují.</p>
+    <label for="fresh-development-prompt">Závazný prompt pro vývoj</label>
+    <textarea id="fresh-development-prompt" rows="9" readonly>{{ development_prompt }}</textarea>
+    <div class="library-actions"><button type="button" class="btn primary small" data-fresh-copy="fresh-development-prompt" data-fresh-copy-status="fresh-development-copy-status">Zkopírovat prompt</button><a class="btn secondary small" href="/static/library/fresh-development/v1/prompt.txt" download>Stáhnout prompt</a><a class="btn secondary small" href="/static/library/manifest.json" target="_blank" rel="noopener noreferrer">Manifest komponent</a></div>
+    <p id="fresh-development-copy-status" role="status" aria-live="polite"></p>
+    <details class="fresh-detail"><summary>Celý vývojový standard</summary><div class="fresh-detail-body dev-document">{{ development_standard|message_md|safe }}</div></details>
+  </section>
+  <script defer src="/static/library/fresh-development/v1/copy.js?v=1.0.0"></script>
   <section class="card"><h3>Fresh komponenty a standardy</h3>
-    {% for component in components %}<details class="fresh-detail" id="component-{{ component.id }}"><summary>{{ component.title }} · v{{ component.version }}</summary><div class="fresh-detail-body"><p>{{ component.description }}</p><p class="muted">{{ component.category }} · {{ component.status }}</p><p>Zdroj: <a href="{{ component.source }}" target="_blank" rel="noopener noreferrer">{{ component.source_label }}</a></p><div class="library-actions"><a class="btn small" href="{{ component.spec }}" target="_blank" rel="noopener noreferrer">Specifikace</a>{% for asset in component.assets %}<a class="btn small" href="{{ asset.url }}" download>{{ asset.label }}</a>{% endfor %}</div></div></details>{% else %}<p>Žádná odpovídající komponenta.</p>{% endfor %}
+    {% for component in components if component.id!='fresh-development' %}<details class="fresh-detail" id="component-{{ component.id }}"><summary>{{ component.title }} · v{{ component.version }}</summary><div class="fresh-detail-body"><p>{{ component.description }}</p><p class="muted">{{ component.category }} · {{ component.status }}</p><p>Zdroj: <a href="{{ component.source }}" target="_blank" rel="noopener noreferrer">{{ component.source_label }}</a></p><div class="library-actions"><a class="btn small" href="{{ component.spec }}" target="_blank" rel="noopener noreferrer">Specifikace</a>{% for asset in component.assets %}<a class="btn small" href="{{ asset.url }}" download>{{ asset.label }}</a>{% endfor %}</div></div></details>{% else %}<p>Žádná odpovídající komponenta.</p>{% endfor %}
   </section>
   <details class="card fresh-detail"><summary>Externí galerie a hotová řešení</summary><div class="fresh-detail-body"><p>Otevři externí katalog; před převzetím ověř licenci, aktuálnost, závislosti a kompatibilitu. Nejde o schválené Fresh komponenty.</p>
     <p><a class="btn secondary small" href="{{ github_discovery_url }}" target="_blank" rel="noopener noreferrer">Hledat repozitáře na GitHubu ↗</a>{% if query %} <small>Odešle hledaný výraz do GitHubu.</small>{% endif %}</p>
