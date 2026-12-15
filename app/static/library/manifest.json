@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "canonical": {
     "repository": "soufekladislav/Karel",
     "path": "app/static/library"
@@ -433,6 +433,44 @@
         "fresh-kanban/v1/kanban.html",
         "fresh-kanban/v1/kanban.js"
       ]
+    },
+    {
+      "id": "fresh-voice",
+      "title": "Fresh Voice – předčítání textu",
+      "version": "1.0.0",
+      "category": "UI / přístupnost a hlas",
+      "status": "kanonická komponenta · první adopce Fresh Chat · produkční přejímka čeká",
+      "description": "Ruční předčítání dostupného textu, start/stop, dlouhé texty, místní hlas prohlížeče bez Engine a kreditů. Sdílený chat a budoucí obsahové komponenty.",
+      "tags": [
+        "voice",
+        "hlas",
+        "TTS",
+        "předčítání",
+        "přístupnost",
+        "Fresh Chat",
+        "Advisor"
+      ],
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-voice/v1",
+      "source_label": "Fresh Library · kanonický balíček",
+      "spec": "/static/library/fresh-voice/v1/README.md",
+      "assets": [
+        {
+          "label": "JavaScript modul",
+          "url": "/static/library/fresh-voice/v1/voice.mjs"
+        },
+        {
+          "label": "TypeScript typy",
+          "url": "/static/library/fresh-voice/v1/voice.d.mts"
+        }
+      ],
+      "directory": "fresh-voice/v1",
+      "files": [
+        "fresh-voice/v1/README.md",
+        "fresh-voice/v1/voice.mjs",
+        "fresh-voice/v1/voice.d.mts"
+      ],
+      "kind": "component",
+      "dependencies": []
     }
   ]
 }
