@@ -1,4 +1,4 @@
-// Fresh Voice 2.0.1 — packaged Czech voice, no Engine or network text/audio.
+// Fresh Voice 2.0.2 — packaged Czech voice, no Engine or network text/audio.
 export function splitSpeech(text, limit = 180) {
   const clean = String(text ?? '').replace(/\s+/gu, ' ').trim();
   const chunks = [];
@@ -23,8 +23,10 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
   const listeners = new Set(), pending = new Map();
   const empty = () => ({activeId:null,errorId:null,error:'',status:''});
   let snapshot = empty(), generation = 0, request = 0, worker = null, context = null, source = null;
-  let finishPlayback = null;
-  const publish = next => { snapshot = next; listeners.forEach(fn => fn()); };
+  let finishPlayback = null, readiness = 'idle', preparation = null;
+  snapshot = {...snapshot,readiness};
+  const publish = next => { snapshot = {...next,readiness}; listeners.forEach(fn => fn()); };
+  const setReadiness = next => { if(readiness!==next){readiness=next;publish(snapshot);} };
   const stop = id => {
     if (id !== undefined && snapshot.activeId !== id && snapshot.errorId !== id) return;
     generation++;
@@ -36,6 +38,8 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
   };
   function resetWorker(message) {
     worker?.terminate(); worker = null;
+    if(preparation){const item=preparation;preparation=null;clearTimeout(item.timer);item.resolve(false);}
+    setReadiness('error');
     for (const resolve of pending.values()) resolve({error:message});
     pending.clear();
   }
@@ -45,6 +49,14 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
     worker = created;
     created.onmessage = ({data}) => {
       if (worker !== created) return;
+      if(preparation && data.id===preparation.id){
+        if(data.type==='status')return;
+        const item=preparation;preparation=null;clearTimeout(item.timer);
+        if(data.type==='ready'){setReadiness('ready');item.resolve(true);}
+        else{item.resolve(false);resetWorker('Hlas se nepodařilo připravit.');}
+        return;
+      }
+      if(data.type==='audio')setReadiness('ready');
       if (data.type === 'status') {
         if (pending.has(data.id) && snapshot.activeId) publish({...snapshot,status:data.status});
         return;
@@ -56,10 +68,23 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
     created.onerror = () => { if (worker === created) resetWorker('Hlas se nepodařilo načíst. Zkus čtení znovu.'); };
     return created;
   }
+  // Prepare the model and a silent trial inference without creating AudioContext.
+  // One shared preparation per document; stop() never cancels this shared request.
+  function prepare(){
+    if(!supported)return Promise.resolve(false);
+    if(readiness==='ready')return Promise.resolve(true);
+    if(preparation)return preparation.promise;
+    let resolve;const promise=new Promise(r=>{resolve=r;});
+    const id=++request;preparation={id,promise,resolve,timer:setTimeout(()=>resetWorker("Příprava hlasu trvá příliš dlouho."),120000)};
+    setReadiness('preparing');
+    try{ensureWorker().postMessage({id,type:'prepare'});}
+    catch{resetWorker('Hlas se nepodařilo připravit.');}
+    return promise;
+  }
   function synth(text) {
     return new Promise(resolve => {
       const id = ++request;
-      try { const w = ensureWorker(); pending.set(id,resolve); w.postMessage({id,text}); }
+      try { const w = ensureWorker(); if(readiness!=='ready')setReadiness('preparing'); pending.set(id,resolve); w.postMessage({id,text}); }
       catch { pending.delete(id); resolve({error:'Hlas se nepodařilo načíst.'}); }
     });
   }
@@ -103,7 +128,7 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
         for (let i=0;i<chunks.length;i++) {
           const result = await next;
           if (token !== generation || result.cancelled) return;
-          if (result.error) throw Error(result.error);
+          if (result.error) { resetWorker(result.error); throw Error(result.error); }
           publish({...empty(),activeId:id,status:''});
           // Prepare at most one short next chunk while the current one plays.
           next = i+1<chunks.length ? synth(chunks[i+1]) : null;
@@ -112,10 +137,10 @@ export function createFreshVoice({workerUrl, AudioContext, Worker}) {
         if (token === generation) stop(id);
       } catch (e) {
         if (token !== generation) return;
-        stop(); resetWorker('Čtení bylo přerušeno.');
+        stop();
         publish({...empty(),errorId:id,error:e instanceof Error?e.message:'Předčítání se nepodařilo.'});
       }
     })();
   };
-  return {supported,toggle,stop,getSnapshot:()=>snapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
+  return {supported,prepare,toggle,stop,getSnapshot:()=>snapshot,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);}};
 }

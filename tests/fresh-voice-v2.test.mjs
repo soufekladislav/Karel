@@ -24,3 +24,18 @@ test('one click unlocks sound before asynchronous article text and cancels stale
 test('article load error is shown without a second click or a hidden retry',async()=>{
   const f=fixture();f.voice.toggle('article',()=>Promise.reject(Error('Článek nedostupný')));await tick();assert.equal(f.voice.getSnapshot().error,'Článek nedostupný');assert.equal(f.requests.length,0);
 });
+
+test('warmup is single, silent, survives stop and ready worker is reused',async()=>{
+  const f=fixture();const p=f.voice.prepare();assert.equal(f.voice.prepare(),p);assert.equal(f.voice.getSnapshot().readiness,'preparing');
+  assert.equal(f.resumes,0);assert.equal(f.requests.length,1);assert.equal(f.requests[0].type,'prepare');f.voice.stop();
+  f.answer(0,{type:'ready'});assert.equal(await p,true);assert.equal(f.nodes.length,0);assert.equal(f.voice.getSnapshot().readiness,'ready');
+  assert.equal(await f.voice.prepare(),true);assert.equal(f.requests.length,1);f.voice.toggle('a','Pozdrav');assert.equal(f.resumes,1);await tick();f.answer(1);await tick();assert.equal(f.nodes.length,1);assert.equal(f.workers.length,1);f.voice.stop();
+});
+test('warmup failure is silent, readiness error and explicit recovery possible',async()=>{
+  const f=fixture();const p=f.voice.prepare();f.answer(0,{type:'error',error:'Chybí model'});assert.equal(await p,false);assert.equal(f.voice.getSnapshot().readiness,'error');assert.equal(f.voice.getSnapshot().error,'');
+  const retry=f.voice.prepare();f.answer(1,{type:'ready'});assert.equal(await retry,true);assert.equal(f.workers.length,2);
+});
+test('article load failure preserves a ready worker',async()=>{
+  const f=fixture();const p=f.voice.prepare();f.answer(0,{type:'ready'});await p;
+  f.voice.toggle('article',()=>Promise.reject(Error('Článek nedostupný')));await tick();assert.equal(f.voice.getSnapshot().readiness,'ready');assert.equal(f.voice.getSnapshot().error,'Článek nedostupný');assert.equal(f.workers.length,1);
+});
