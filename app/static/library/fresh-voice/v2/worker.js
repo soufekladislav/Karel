@@ -1,4 +1,4 @@
-/* Fresh Voice 2.0.0 – dedicated worker. All runtime assets are same-origin.
+/* Fresh Voice 2.0.2 – dedicated worker. All runtime assets are same-origin.
    No messages, audio, or credentials are sent to any service. */
 'use strict';
 const CACHE = 'fresh-voice-assets-2.0.0';
@@ -22,9 +22,12 @@ async function init() {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
   ort.env.wasm.wasmPaths = base.href;
-  config = await (await cached('jirka.onnx.json')).json();
-  phonemizeData = await (await cached('piper_phonemize.data')).arrayBuffer();
-  const model = await (await cached('jirka.onnx')).arrayBuffer();
+  const [cfg,phonemes,model] = await Promise.all([
+    cached('jirka.onnx.json').then(r=>r.json()),
+    cached('piper_phonemize.data').then(r=>r.arrayBuffer()),
+    cached('jirka.onnx').then(r=>r.arrayBuffer())
+  ]);
+  config=cfg;phonemizeData=phonemes;
   session = await ort.InferenceSession.create(model,{executionProviders:['wasm']});
 }
 async function toPhonemes(text) {
@@ -53,8 +56,9 @@ async function synth(text) {
   return pcm;
 }
 self.onmessage = ({data}) => {
-  const {id,text}=data||{};
-  if(!Number.isSafeInteger(id)||typeof text!=='string'||text.length>220) return;
+  const {id,text,type}=data||{};
+  const preparing=type==='prepare';
+  if(!Number.isSafeInteger(id)||(!preparing&&(typeof text!=='string'||text.length>220))) return;
   queue = queue.then(async()=>{
     try {
       if(!initialized){
@@ -62,6 +66,11 @@ self.onmessage = ({data}) => {
         initialized=init();
       }
       await initialized;
+      if(preparing){
+        // Compile/verify real inference before offering playback; never emit sound.
+        await synth('Ahoj.');
+        self.postMessage({id,type:'ready'});return;
+      }
       const pcm=await synth(text);
       self.postMessage({id,type:'audio',pcm,sampleRate:config.audio.sample_rate},[pcm.buffer]);
     } catch {
