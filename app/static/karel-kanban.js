@@ -18,7 +18,17 @@
     editUrl,
     load:(number,repo,signal)=>request(base+"issue/"+encodeURIComponent(number)+"?repository="+encodeURIComponent(repo),{headers:{"Accept":"application/json"},signal}),
     save:(number,repo,body)=>request(editUrl(number),{method:"POST",headers:{"Accept":"application/json","X-Karel-Repository":repo},body}),
-    move:payload=>post("move",payload),
+    move:async payload=>{
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),45000);
+      try{
+        return await request(base+"move",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:controller.signal});
+      }catch(error){
+        if(controller.signal.aborted)throw Error("Vypršel čas čekání na GitHub.");
+        if(error instanceof TypeError)throw Error("Spojení se serverem se přerušilo.");
+        throw error;
+      }finally{clearTimeout(timer);}
+    },
     refresh:payload=>post("refresh",payload)
   }});
 })();

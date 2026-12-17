@@ -88,3 +88,10 @@ ověřenou cestu jako drag/drop, obsah a open/closed stávající revizní
 editor; rozšířená metadata lze měnit ve všech nastaveních Issue.
 Během otevřeného dialogu se automatický reload pozastaví. Hotovo zobrazuje
 poslední načtené uzavřené Issues, starší lze najít filtrem Uzavřené.
+
+## Karel 2.0.58 · Fresh Kanban 1.0.1
+Samostatný historický štítek `karel:status:in_progress` čteme jako Ve vývoji.
+Příští přesun použije standardní cílový štítek. Více pracovních štítků
+nebo neznámý stav dál vyžaduje kontrolu. Přetažená karta ihned ukazuje
+„Ukládám“. Při chybě nebo po 45 s bez potvrzení se vrátí s varováním.
+Před opakováním použij Obnovit, protože zápis mohl na GitHubu proběhnout.

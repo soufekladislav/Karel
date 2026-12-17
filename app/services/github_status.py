@@ -14,6 +14,8 @@ def projection(row):
     names=managed(row.get("labels"))
     if row.get("state")=="closed":return "done",False
     if not names:return "backlog",False
+    if len(names)==1 and names[0].casefold()==PREFIX+"in_progress":
+        return "working",False
     if len(names)==1 and names[0].casefold()[len(PREFIX):] in LANES:
         return names[0].casefold()[len(PREFIX):],False
     return "backlog",True

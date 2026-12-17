@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.2.2",
+  "version": "1.2.3",
   "canonical": {
     "repository": "soufekladislav/Karel",
     "path": "app/static/library"
@@ -394,7 +394,7 @@
     {
       "id": "fresh-kanban",
       "title": "Fresh Kanban – nástěnka a karta úkolu",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "UI / sdílené komponenty",
       "status": "kanonický balíček · první adopce Karel",
       "description": "Deklarativní sloupce, kompaktní karty, živý detail, drag & drop a ověřené ukládání přes hostitelský datový adaptér.",

@@ -121,6 +121,20 @@ class GitHubKanbanTests(unittest.TestCase):
         self.assertIn({"name":"bug"},self.remote.row["labels"])
         self.assertTrue(any(x[0]=="DELETE" for x in self.remote.calls))
 
+    def test_fresh_media_legacy_status_can_move_without_losing_other_labels(self):
+        self.remote.row["labels"].append({"name":"karel:status:in_progress"})
+        upsert_snapshot(self.db,self.project.id,self.owner.id,dict(self.snap,issues=[_issue(self.remote.row)],overview_source=True))
+        card=workspace(self.link)["issues"][0]
+        self.assertEqual(card["lane"],"working")
+        self.assertTrue(card["movable"])
+        self.assertEqual(self.move("testing","working").status_code,200)
+        self.assertEqual(status.managed(self.remote.row["labels"]),["karel:status:testing"])
+        self.assertIn({"name":"bug"},self.remote.row["labels"])
+
+    def test_legacy_with_second_status_or_unknown_remains_blocked(self):
+        for labels in (["karel:status:in_progress","karel:status:ready"],["karel:status:other"]):
+            self.assertEqual(status.projection({"state":"open","labels":labels}),("backlog",True))
+
     def test_stale_remote_status_does_not_write(self):
         self.remote.row["labels"].append({"name":"karel:status:ready"})
         self.assertEqual(self.move().status_code,409)
