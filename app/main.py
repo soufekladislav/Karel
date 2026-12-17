@@ -69,9 +69,9 @@ async def browser_mutation_security(request: Request, call_next):
         return HTMLResponse('Karel není bezpečně nakonfigurován. Kontaktuj správce serveru.',
                             status_code=503)
     if request.method.upper() in {'POST', 'PUT', 'PATCH', 'DELETE'}:
-        # Only the single machine callback may bypass browser origin checks,
+        # Only authenticated chat callbacks may bypass browser origin checks,
         # and only with the distinct configured host bearer credential.
-        if request.url.path == "/v1/chat/context" and request.method == "POST":
+        if request.url.path in ("/v1/chat/context","/v1/chat/work") and request.method == "POST":
             if not fresh_chat_host.service_authorized(request.headers):
                 return JSONResponse({"allowed": False}, status_code=403)
         elif request.url.path.startswith('/v1/feedback/') and request.method == 'POST':
@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.58'
+APP_VERSION = '2.0.59'
 
 
 PROJECT_SPEC_KINDS = {
@@ -2430,3 +2430,28 @@ def feedback_set_status(feedback_id:int,request:Request,status:str=Form(...),csr
     if not row: raise HTTPException(404)
     row.status=status; row.updated_at=datetime.utcnow();db.commit()
     return RedirectResponse('/feedback',303)
+
+
+@app.post("/v1/chat/work")
+def fresh_chat_work(request: Request, body: dict, db: Session = Depends(get_db)):
+    from .services import issue_commands
+    if not fresh_chat_host.service_authorized(request.headers):
+        raise HTTPException(403)
+    try:
+        authorized = fresh_chat_host.authorize_context(db, body, project_role)
+        if authorized['scope_snapshot'].get('issue_commands') != 'v1':
+            raise HTTPException(403)
+        user = db.get(User, fresh_chat_host.local_id(body['external_user_id']))
+        project = db.get(Project, fresh_chat_host.local_id(body['project_id']))
+        link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
+        if not github_board_write_allowed(user, project, link):
+            if issue_commands.recognized(body):
+                return {"output":"Zápis na GitHub není povolen. Zkontroluj oprávnění a konfiguraci projektu."}
+            return {"handled":False}
+        return issue_commands.handle(db, user, link, body, authorized['authorization_revision'])
+    except GitHubSyncError as exc:
+        db.rollback()
+        return {"output":str(exc)[:500]}
+    except (ValueError, KeyError, TypeError, BadSignature):
+        db.rollback()
+        return {"output":"Neplatné nebo prošlé zadání. Zadej pokyn znovu a ověř aktuální stav."}

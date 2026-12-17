@@ -43,6 +43,33 @@ class FreshChatHostTests(unittest.TestCase):
         return host.new_session(self.db, self.owner, self.project, "owner",
             "browser-group", "tasks", "a" * 32)
 
+    def test_command_once_and_scoped(self):
+        from uuid import uuid4
+        self.owner.role='superadmin'
+        link=GitHubRepoLink(project_id=self.project.id,repository_full_name='demo/Karel',
+            snapshot_json=json.dumps({'repository':'demo/Karel','issues':[]}))
+        self.db.add(link)
+        self.db.commit()
+        payload=dict(self.issue(),request_id=str(uuid4()),conversation_id=str(uuid4()))
+        req=SimpleNamespace(headers={'Authorization':'Bearer '+'s'*48})
+        row=dict(number=40,title='Oprava',body='Mobil',state='open')
+        with patch.multiple(host.settings,github_projects_write_enabled=True,
+                github_projects_write_token='testing',github_allowed_owners='demo'), patch(
+                'app.services.issue_commands.GitHubReader') as cls:
+            api=cls.return_value.__enter__.return_value
+            api._request.side_effect=[row,row]
+            plan=main.fresh_chat_work(req,dict(payload,message='Vytvoř úkol: Oprava\nMobil'),self.db)
+            self.assertEqual(plan['work']['operation'],'github.create')
+            api._request.assert_not_called()
+            signed=dict(payload,approval_token=plan['approval_token'])
+            wrong=dict(signed,conversation_id=str(uuid4()))
+            self.assertNotIn('executed',main.fresh_chat_work(req,wrong,self.db))
+            api._request.assert_not_called()
+            self.assertTrue(main.fresh_chat_work(req,signed,self.db)['executed'])
+            self.assertNotIn('executed',main.fresh_chat_work(req,signed,self.db))
+            self.assertEqual(api._request.call_count,2)
+            self.assertEqual(json.loads(link.snapshot_json)['issues'][0]['number'],40)
+
     def test_hash_and_read_scope(self):
         payload = self.issue()
         self.assertIsNone(self.db.get(FreshChatHostSession, payload["host_session_ref"]))

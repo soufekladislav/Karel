@@ -329,6 +329,8 @@ def authorize_context(db, body: dict, get_role) -> dict:
         "library_url": "/library",
         "work_api": "read-only; no writes or deployment"
     }
+    if github_mode and user.role=="superadmin" and link:
+        snapshot["issue_commands"]="v1"
     # Operational diagnostics are an admin-only view for Karel's own repository.
     if user.role=="superadmin" and link and link.repository_full_name.casefold()=="soufekladislav/karel":
         from .self_audit import chat_summary
