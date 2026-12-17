@@ -62,9 +62,8 @@ def save(reader,repo,number,owners,expected,title,body,state,*,metadata=None):
     if metadata is not None:
         wanted.update(metadata_values(metadata.get("labels"),metadata.get("assignees"),metadata.get("milestone")))
     if metadata is not None:
-        from .github_status import managed,LANES,PREFIX
-        statuses=managed(wanted["labels"])
-        if len(statuses)>1 or any(n.casefold()[len(PREFIX):] not in LANES for n in statuses):
+        from .github_status import projection
+        if projection({"labels":wanted["labels"]})[1]:
             raise GitHubSyncError("Ponech nejvýše jeden platný pracovní štítek karel:status:*.")
     patch={k:v for k,v in wanted.items() if fields(current)[k]!=v}
     if metadata is not None and any(k in patch for k in ("labels","assignees","milestone")):

@@ -178,7 +178,26 @@ def main():
                                 assert card.locator("details").count()==0,"Expanded card markup returned"
                                 target="testing" if source.get_attribute("data-lane")!="testing" else "release"
                                 if w==1440:
-                                    card.drag_to(page.locator('.dev-lane[data-lane="'+target+'"] h3'))
+                                    dest=page.locator('.dev-lane[data-lane="'+target+'"] h3')
+                                    held=[]
+                                    page.route("**/github/board/move",lambda route:held.append(route))
+                                    with page.expect_request("**/github/board/move"):
+                                        card.drag_to(dest)
+                                    card.locator(".dev-saving").wait_for(state="visible")
+                                    assert source.get_attribute("data-lane")==target
+                                    assert card.get_attribute("draggable")=="false"
+                                    assert page.locator("#dev-sync").is_disabled()
+                                    assert page.locator('.dev-issue[data-number="2"]').get_attribute("draggable")=="true"
+                                    assert not card.evaluate("e=>e.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()}))")
+                                    assert len(held)==1 and held[0].request.post_data_json["expected"]=="backlog"
+                                    held[0].fulfill(status=409,json={"ok":False,"error":"Změna stavu."})
+                                    card.locator(".dev-move-error").wait_for(state="visible")
+                                    assert source.get_attribute("data-lane")=="backlog"
+                                    assert page.locator("#dev-sync").is_enabled()
+                                    page.unroute("**/github/board/move")
+                                    card.drag_to(dest)
+                                    card.locator(".dev-saving").wait_for(state="detached")
+                                    assert not card.locator(".dev-move-error").count()
                                 else:
                                     card.locator(".dev-open-issue").click()
                                     page.locator("#dev-dialog-data").wait_for(state="visible")

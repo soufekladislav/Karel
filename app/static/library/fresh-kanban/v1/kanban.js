@@ -9,6 +9,7 @@
   const moveForm=byId("dev-dialog-move"),editForm=byId("dev-dialog-edit");
   const editToggle=byId("dev-dialog-edit-toggle"),fullEdit=byId("dev-dialog-full-edit"),github=byId("dev-dialog-github");
   source.querySelectorAll("time[datetime]").forEach(el=>{const d=new Date(el.dateTime);if(!isNaN(d))el.textContent=new Intl.DateTimeFormat("cs-CZ",{dateStyle:"short",timeStyle:"short"}).format(d);});
+  const pending=new Set();
   let moving=null,busy=false,activeCard=null,activeIssue=null,detailRequest=null,requestId=0,dirty=false,navigating=false;
   // Do not let an in-flight automatic refresh interrupt a navigation.
   document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!e.defaultPrevented&&a&&a.origin===location.origin&&!a.target&&!a.hasAttribute('download')&&a.href.split('#')[0]!==location.href.split('#')[0]&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)navigating=true;});
@@ -19,7 +20,7 @@
   function dialogNotify(s){if(detailMessage)detailMessage.textContent=s;}
   function lock(value,showBusy=true){
     busy=value;if(board&&showBusy)board.setAttribute("aria-busy",String(value));
-    if(sync)sync.disabled=value;
+    if(sync)sync.disabled=value||pending.size>0;
     dialog?.querySelectorAll("button,input,textarea,select").forEach(s=>s.disabled=value);
   }
   function counts(){
@@ -30,8 +31,8 @@
     });
   }
   function applyFilter(){
-    if(!board||!filter)return;
-    board.querySelectorAll(".dev-issue").forEach(el=>{el.hidden=!!filter.value&&el.dataset.milestone!==filter.value;});
+    if(!board)return;
+    board.querySelectorAll(".dev-issue").forEach(el=>{el.hidden=!!filter?.value&&el.dataset.milestone!==filter.value;});
     counts();
   }
   const laneFor=key=>[...board.querySelectorAll(".dev-lane")].find(l=>l.dataset.lane===key);
@@ -120,6 +121,7 @@
     }catch(error){if(id===requestId&&dialog.open&&error.name!=="AbortError")dialogNotify(error.message+" Detail nebyl načten ze zdroje.");}
   }
   function openDetail(card){
+    if(pending.has(card))return;
     if(busy){notify("Probíhá synchronizace, otevři kartu po dokončení.");return;}
     activeCard=card;activeIssue=null;dirty=false;
     setText("dev-dialog-heading",itemName+" #"+card.dataset.number);
@@ -155,22 +157,41 @@
   });
   async function move(card,lane){
     if(busy||board.dataset.write!=="1"||!card||card.draggable!==true||!lane||card.closest(".dev-lane")===lane)return false;
-    lock(true);notify("Ukládám pracovní stav do zdroje…");if(dialog?.open)dialogNotify("Ukládám pracovní stav do zdroje…");
+    const origin=card.closest(".dev-lane"),next=card.nextSibling;
+    const inDialog=dialog?.open&&activeCard===card;
+    const id="#"+card.dataset.number;
+    const saving="Ukládám "+id+" · "+sourceName+"…";
+    const badge=document.createElement("small");
+    badge.className="dev-saving";badge.textContent=saving;
+    card.querySelector(".dev-move-error")?.remove();
+    pending.add(card);card.draggable=false;card.setAttribute("aria-busy","true");
+    card.append(badge);lane.querySelector("h3").after(card);applyFilter();
+    if(sync)sync.disabled=true;
+    notify(saving);
+    if(inDialog){lock(true);dialogNotify(saving);}
     try{
-      const data=await transport.move({number:Number(card.dataset.number),lane:lane.dataset.lane,expected:card.closest(".dev-lane").dataset.lane,repository:board.dataset.repository});
-      if(data.refresh_required){notify(data.message);if(dialog?.open)dialogNotify(data.message+" Zavři detail a obnov nástěnku.");else location.reload();return false;}
-      lane.append(card);applyFilter();
-      notify(sourceName+" potvrdil změnu: #"+card.dataset.number+" · "+data.status);
-      if(dialog?.open&&activeCard===card){
-        // Keep only verified server values; re-fetch full detail after moving.
+      const data=await transport.move({number:Number(card.dataset.number),lane:lane.dataset.lane,expected:origin.dataset.lane,repository:board.dataset.repository});
+      const msg=data.refresh_required?data.message+" Obnov přehled.":sourceName+" potvrdil přesun "+id+" · "+data.status;
+      notify(msg);
+      if(inDialog){
         await loadDetail(card);
-        if(activeIssue?.lane===lane.dataset.lane)dialogNotify(sourceName+" potvrdil přesun do "+data.status+".");
+        if(activeIssue?.lane===lane.dataset.lane)dialogNotify(msg);
       }
       return true;
     }catch(error){
-      const msg=error.message+" Obnov přehled, rozhoduje skutečný stav ve zdroji.";
-      notify(msg);if(dialog?.open)dialogNotify(msg);return false;
-    }finally{lock(false);}
+      // A lost response can also mean a partial write. Never retry silently.
+      origin.insertBefore(card,next?.parentNode===origin?next:origin.querySelector(".dev-empty"));
+      applyFilter();
+      const msg="Přesun "+id+" nepotvrzen. "+error.message+" Obnov přehled.";
+      const warning=document.createElement("small");
+      warning.className="dev-card-warning dev-move-error";
+      warning.textContent="Nepotvrzeno · obnov přehled";card.append(warning);
+      notify(msg);if(inDialog)dialogNotify(msg);return false;
+    }finally{
+      pending.delete(card);badge.remove();card.removeAttribute("aria-busy");card.draggable=true;
+      if(inDialog)lock(false);
+      if(sync)sync.disabled=busy||pending.size>0;
+    }
   }
   moveForm?.addEventListener("submit",e=>{e.preventDefault();if(!activeCard||!activeIssue?.can_move||dirty)return;move(activeCard,laneFor(moveForm.elements.lane.value));});
   board?.addEventListener("dragstart",e=>{
@@ -183,7 +204,7 @@
   board?.addEventListener("drop",e=>{const lane=e.target.closest(".dev-lane");if(!moving||!lane)return;e.preventDefault();const card=moving;moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));move(card,lane);});
   board?.addEventListener("dragend",()=>{moving=null;board.querySelectorAll(".dev-drop").forEach(el=>el.classList.remove("dev-drop"));});
   async function refresh(force=false){
-    if(source.dataset.refresh!=="1"||navigating||busy||moving||dialog?.open||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
+    if(source.dataset.refresh!=="1"||navigating||busy||pending.size||moving||dialog?.open||document.hidden||(!force&&(document.querySelector("main details[open]")||document.activeElement?.matches("input,textarea,select"))))return;
     lock(true,false);if(force||source.dataset.empty==="1")notify("Načítám data ze zdroje…");
     try{const data=await transport.refresh({force});if(data.refreshed){if(!navigating&&!dialog?.open)location.reload();return;}notify(force?(data.message||"Snímek byl nedávno obnoven."):"");}
     catch(error){notify("Synchronizace selhala: "+error.message);}
