@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..models import GitHubRepoLink, ProjectEvent
-from . import github_issue_editor as editor, github_status as status
+from . import github_issue_editor as editor, github_status as status, live_review
 from .github_connector import GitHubReader, GitHubSyncError, _scrub_document, validate_repository
 from .github_snapshot_codec import decode_snapshot, encode_snapshot
 
@@ -27,13 +27,26 @@ def fold(s):
 
 
 def recognized(body):
-    return 'approval_token' in body or VERB.match(fold(str(body.get('message','')).strip()))
+    text=fold(str(body.get('message','')).strip())
+    return 'approval_token' in body or VERB.match(text) or live_review.intent(text) or state_request(text)
+
+
+def state_request(text):
+    return re.match(r'^(?:karle[, ]+)?(?:prosim(?: te)?[, ]+)?(?:nastav|zmen|prehod|presun|posun|zarad|vrat)\b',text) and (
+        'stav' in text or any(word in text for word in TARGET))
 
 
 def parse(message, previous=''):
     raw = message.strip()
     text = fold(raw)
     match = VERB.match(text)
+    if 'stav' in text and state_request(text) and not re.search(r'\b(nazev|popis|zadani)\b',text):
+        head_only=text.replace(':',' ')
+        raw=head_only
+        text=head_only
+    if state_request(text) and ':' not in text and not re.search(r'\b(zacni|spust|naprogramuj|programovat|programovani|nazev|popis|zadani)\b',text):
+        text = 'presun '+text
+        match = VERB.match(text)
     if not match:
         return None
     verb = match[1]
@@ -74,7 +87,8 @@ def parse(message, previous=''):
         if not code or re.search(r'\b(ne|nezacni|nespoustej|neprogramuj|bez)\b',h):
             raise GitHubSyncError('Pro spuštění napiš například „Začni programovat #40“.')
         return dict(op='run',number=n)
-    targets = {v for k,v in TARGET.items() if k in h}
+    destination=re.split(r'\s+(?:do|na)\s+',h)[-1]
+    targets = {v for k,v in TARGET.items() if k in destination}
     if len(targets)!=1:
         raise GitHubSyncError('Do kterého sloupce mám úkol přesunout? Uveď číslo a cílový stav.')
     return dict(op='move',number=n,lane=targets.pop())
@@ -106,11 +120,29 @@ def prepare(reader, repo, owners, cmd):
     if op in ('run','runs','stop'):
         if repo.lower()!='soufekladislav/karel':
             raise GitHubSyncError('Programování je v pilotu povoleno pouze pro repozitář Karla.')
-        run = latest(reader,repo,n)
+        try:
+            run = latest(reader,repo,n)
+        except GitHubSyncError as exc:
+            raise GitHubSyncError('Ověř přístup k Actions a workflow karel-coding.yml ve výchozí větvi. '+str(exc)) from exc
         if op=='runs':
             if not run:
                 return 'V posledních 100 bězích jsem pro tento úkol nenašel vývoj.',None
-            return f"Vývoj #{n} · {run['conclusion'] or run['status']}\n{run['html_url']}",None
+            phase=run.get('conclusion') or run['status']
+            name={'in_progress':'běží','queued':'ve frontě','waiting':'čeká','success':'dokončeno',
+                  'failure':'chyba','cancelled':'zastaveno','skipped':'přeskočeno','timed_out':'vypršel čas'}.get(phase,phase)
+            output=f"Vývoj #{n} · {name}\n{run['html_url']}"
+            if phase=='failure':
+                jobs=reader._request('GET',f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs",optional=True) or {}
+                for job in jobs.get('jobs',[]):
+                    if job.get('conclusion')=='failure':
+                        output+='\n'+{'generate':'Generování selhalo. Zkontroluj FRESH_AI_ENGINE_KEY, rozpočet, dostupnost DeepSeek a zadání.',
+                                       'verify':'Ověření změn selhalo. Zkontroluj výsledky testů.',
+                                       'publish':'Publikace selhala. Zkontroluj oprávnění Actions k vytvoření PR.'}.get(job.get('name'),'Ověř podrobnosti běhu.')
+            if phase=='success':
+                prs=reader._request('GET',f'/repos/{repo}/pulls',params={'state':'all','head':f"soufekladislav:karel/issue-{n}-{int(run['id'])}"},optional=True)
+                if prs:
+                    output+=f"\nhttps://github.com/{repo}/pull/{int(prs[0]['number'])}"
+            return output,None
         active = run and run['status']!='completed'
         if op=='stop':
             if not active:
@@ -120,8 +152,11 @@ def prepare(reader, repo, owners, cmd):
             return 'Zastavit vývoj',args
         if active:
             raise GitHubSyncError('Vývoj už čeká nebo běží. '+run['html_url'])
+        if len(row['title']+'\n'+(row.get('body') or ''))>16000:
+            raise GitHubSyncError('Zadání přesahuje 16 000 znaků. Rozděl ho před spuštěním vývoje.')
         cmd['sha']=reader._request('GET',f'/repos/{repo}/commits/main')['sha']
         args['Vývoj']='Ve vývoji · DeepSeek přes AI Engine · návrh PR'
+        args['Zpracování']='Zadání a výběr kódu budou předány DeepSeek. Limit odhadu určuje KAREL_CODING_BUDGET_USD (výchozí 0,50 USD).'
         args['Zdroj']=cmd['sha'][:12]
         args['Zadání']=_scrub_document(row.get('body') or '')[:1500]
     if op in ('move','run'):
@@ -190,6 +225,24 @@ def lock(db, link, repo):
     return current
 
 
+def audit_request(body):
+    if 'approval_token' in body:
+        return None
+    text=fold(str(body.get('message','')).strip())
+    if not live_review.intent(text) or (VERB.match(text) and VERB.match(text)[1] not in ('stav','ukaz','zobraz','nacti')):
+        return None
+    numbers=set(NUMBER.findall(text))
+    if len(numbers)>1:
+        raise GitHubSyncError('Pro kontrolu realizace zadej jedno číslo úkolu.')
+    n=int(numbers.pop()) if numbers else None
+    return n,bool(not n and re.search(r'nasazen|produkci|verz',text) and 'reviz' not in text)
+
+
+def run_review(link, n=None, deploy_only=False):
+    with GitHubReader(token=settings.github_read_token or settings.github_projects_write_token) as reader:
+        return live_review.review(reader,link.repository_full_name,settings.github_allowed_owners,n,deploy_only)
+
+
 def handle(db, user, link, body, revision):
     if not recognized(body):
         return {'handled':False}
@@ -204,13 +257,15 @@ def handle(db, user, link, body, revision):
             if not cmd:
                 return {'handled':False}
             label,args=prepare(reader,repo,owners,cmd)
+            if 'expected_revision' in body and cmd.get('revision')!=body['expected_revision']:
+                raise GitHubSyncError('Zadání bylo změněno. Otevři detail znovu.')
             if args is None:
                 return {'output':label}
             return {'output':'Zkontroluj prosím návrh a potvrď provedení. Platí 10 minut.',
                     'work':dict(request_id=rid,label=label,operation='github.'+cmd['op'],arguments=args),
                     'approval_token':signer.dumps([scope,cmd])}
         saved,cmd=signer.loads(body['approval_token'],max_age=600)
-        if saved!=scope:
+        if saved!=scope or ('expected_number' in body and body['expected_number']!=cmd.get('number')):
             raise ValueError()
         lock(db,link,repo)
         used=db.scalar(select(ProjectEvent.id).where(ProjectEvent.project_id==link.project_id,
