@@ -1,3 +1,5 @@
+**Karel 2.0.60** · [Revize projektu, kontrola realizace a nasazení, změny stavů a DeepSeek](docs/LIVE_REVIEW.md)
+
 **Pilot 2.0.59** · [Příkazy v chatu a vývoj přes DeepSeek](docs/CHAT_GITHUB_PILOT.md)
 
 > **Aktuální produktový směr 15. 12. 2026:** [Karel – manažerský průvodce](docs/PRODUCT_SPECIFICATION.md) · [realizační plán](docs/IMPLEMENTATION_PLAN.md) · [architektura](docs/ARCHITECTURE_AND_SYNCHRONIZATION.md). Nejprve dokončit řízení zadání a plánování (M1–M2), potom Codex, staging a release. Níže jsou historické technické informace; při rozporu mají uvedené dokumenty přednost.

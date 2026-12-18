@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.59'
+APP_VERSION = '2.0.60'
 
 
 PROJECT_SPEC_KINDS = {
@@ -2444,6 +2444,9 @@ def fresh_chat_work(request: Request, body: dict, db: Session = Depends(get_db))
         user = db.get(User, fresh_chat_host.local_id(body['external_user_id']))
         project = db.get(Project, fresh_chat_host.local_id(body['project_id']))
         link = db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id == project.id))
+        review=issue_commands.audit_request(body)
+        if review is not None:
+            return issue_commands.run_review(link,*review)
         if not github_board_write_allowed(user, project, link):
             if issue_commands.recognized(body):
                 return {"output":"Zápis na GitHub není povolen. Zkontroluj oprávnění a konfiguraci projektu."}
@@ -2455,3 +2458,48 @@ def fresh_chat_work(request: Request, body: dict, db: Session = Depends(get_db))
     except (ValueError, KeyError, TypeError, BadSignature):
         db.rollback()
         return {"output":"Neplatné nebo prošlé zadání. Zadej pokyn znovu a ověř aktuální stav."}
+
+
+@app.post('/projects/{project_id}/github/board/work')
+def github_board_work(request:Request,project_id:int,body:dict,db:Session=Depends(get_db)):
+    """Host adapter. Bind signed approvals to user, project, repository and card."""
+    from uuid import uuid4, uuid5, NAMESPACE_URL
+    from .services import issue_commands
+    user=require_user(request,db)
+    project=get_project_or_404(db,user,project_id)
+    link=db.scalar(select(GitHubRepoLink).where(GitHubRepoLink.project_id==project_id))
+    if not is_superadmin(user) or not link or project.status=='archived':
+        raise HTTPException(403,'Projekt není dostupný pro revizi.')
+    if body.get('repository')!=link.repository_full_name:
+        raise HTTPException(409,'Propojení projektu se změnilo. Obnov stránku.')
+    op=body.get('op')
+    n=body.get('number')
+    try:
+        if op in ('review','deployment') and n is None:
+            return dict(ok=True,**issue_commands.run_review(link,deploy_only=op=='deployment'))
+        if type(n) is not int or not 0<n<10**9:
+            raise HTTPException(422,'Neplatné číslo úkolu.')
+        if op=='inspect':
+            return dict(ok=True,**issue_commands.run_review(link,n))
+        if not github_board_write_allowed(user,project,link) or not can_edit_project(db,user,project):
+            raise HTTPException(403,'Ověř oprávnění pro zápis na GitHub.')
+        commands={'run':'Začni programovat','stop':'Zastav programování',
+                  'runs':'Stav programování','testing':'Přesuň do testování'}
+        payload={'conversation_id':str(uuid5(NAMESPACE_URL,f'karel-board/{project_id}/{n}')),
+                 'expected_number':n}
+        if op=='confirm':
+            if body.get('confirmed') is not True or not isinstance(body.get('token'),str):
+                raise HTTPException(400,'Chybí potvrzení.')
+            payload.update(request_id=body.get('id'),approval_token=body['token'])
+        elif op in commands:
+            payload.update(request_id=str(uuid4()),message=f'{commands[op]} #{n}',expected_revision=body.get('revision'))
+        else:
+            raise HTTPException(400,'Neznámá akce.')
+        result=issue_commands.handle(db,user,link,payload,'board-v1')
+        return dict(ok=True,**result)
+    except GitHubSyncError as exc:
+        db.rollback()
+        raise HTTPException(409,str(exc)[:500])
+    except (ValueError,TypeError,KeyError,BadSignature):
+        db.rollback()
+        raise HTTPException(409,'Návrh vypršel nebo nelze ověřit odpověď. Obnov detail úkolu.')

@@ -1,4 +1,4 @@
-{# Fresh Kanban v1.0.1: one board per page, host passes normalized data. #}
+{# Fresh Kanban v1.1.0: one board per page, host passes normalized data. #}
 {% import 'library/fresh-dialog/v1/dialog.html' as fresh_dialog %}
 {% macro assets(version) %}
 <link rel="stylesheet" href="/static/library/fresh-dialog/v1/dialog.css?v={{ version }}">
@@ -22,6 +22,7 @@
         <div id="dev-dialog-data" hidden>
           <div class="dev-dialog-meta"><div><small>Pracovní stav</small><strong id="dev-dialog-lane"></strong></div><div><small>Stav {{ item_name }}</small><strong id="dev-dialog-state"></strong></div><div><small>Řeší</small><span id="dev-dialog-assignees"></span></div><div><small>Release</small><span id="dev-dialog-milestone"></span></div><div><small>Štítky</small><span id="dev-dialog-labels"></span></div><div><small>Aktualizováno ve zdroji</small><span id="dev-dialog-updated"></span></div></div>
           <form id="dev-dialog-move" class="dev-dialog-move" hidden><label>Pracovní stav<select class="dev-move" name="lane">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label><button class="btn primary small" type="submit">Uložit přesun</button></form>
+          <div id="dev-detail-extension" hidden></div>
           <section><h3>Zadání</h3><div id="dev-dialog-body" class="dev-dialog-body"></div></section>
           <form id="dev-dialog-edit" class="form-grid dev-dialog-edit" hidden>
             <label>Název<input name="title" maxlength="250" required></label>

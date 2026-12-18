@@ -2,10 +2,20 @@
 <div class="content-view fresh-clean karel-dev-workspace{% if view=='tasks' and not issue_search %} karel-kanban-view{% endif %}">
   <header class="view-head"><div><h1>{{ {'development':'Nástěnka','docs':'Projekt','tasks':'Úkoly','testing':'Release','releases':'Release'}.get(view) }}</h1><p>{{ project.name }}</p></div>
   {% if gh_workspace.base %}<a class="btn secondary small" href="{{ gh_workspace.base }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>{% endif %}</header>
-  <div class="dev-source" id="dev-sync-context" data-project="{{ project.id }}" data-refresh="{{ '1' if github_can_refresh and gh_workspace.linked else '0' }}" data-empty="{{ '0' if gh_workspace.available else '1' }}" data-auto="1">
+  <div class="dev-source" id="dev-sync-context" data-repository="{{ gh_workspace.repo }}" data-review="{{ 1 if fresh_chat_admin and gh_workspace.linked and project.status!='archived' else 0 }}" data-project="{{ project.id }}" data-refresh="{{ '1' if github_can_refresh and gh_workspace.linked else '0' }}" data-empty="{{ '0' if gh_workspace.available else '1' }}" data-auto="1">
     <span>{% if gh_workspace.available %}GitHub · poslední synchronizace <time datetime="{{ gh_workspace.fetched_at or '' }}">{{ (gh_workspace.fetched_at or 'čas neuveden')[:16]|replace('T',' ') }}{% if gh_workspace.fetched_at %} UTC{% endif %}</time>{% if gh_workspace.error %} · chyba posledního pokusu{% endif %}{% if gh_workspace.partial %} · neúplná data{% endif %}{% else %}GitHub · zatím nenačteno{% endif %}</span>
     {% if gh_workspace.linked and github_can_refresh %}<button type="button" class="btn secondary small" id="dev-sync">{{ 'Obnovit' if gh_workspace.available else 'První import' }}</button>{% elif not gh_workspace.available %}<a href="/projects/{{ project.id }}/github">Připojit GitHub →</a>{% endif %}
   </div>
+  {% if fresh_chat_admin and gh_workspace.linked and project.status!='archived' and view in ('development','tasks') %}
+  <div class="dev-dialog-actions" id="dev-review-actions">
+    <button type="button" class="btn secondary small" data-review-op="review">Revize projektu</button>
+    <button type="button" class="btn secondary small" data-review-op="deployment">Kontrola nasazení</button>
+  </div>
+  <details class="fresh-detail" id="dev-review-result" hidden>
+    <summary>Výsledek kontroly</summary>
+    <div class="fresh-detail-body dev-dialog-body" role="status"></div>
+  </details>
+  {% endif %}
   {% if gh_workspace.overview_only %}<small class="dev-source">Pracovní přehled · úplné detaily a starší historie se načítají z GitHubu při otevření nebo hledání.</small>{% endif %}
   <p id="dev-board-message" role="status" aria-live="polite"></p>
   {{ fresh_kanban.assets(app_version|default('unknown')) }}
@@ -87,7 +97,7 @@
     {% if gh_workspace.status_conflicts %}<p role="alert">{{ gh_workspace.status_conflicts }} Issues má rozporné pracovní štítky. Oprav je v editoru nebo na GitHubu.</p>{% endif %}
     {% if not github_can_move %}<p class="dev-source">Kanban je pouze pro čtení; pro přesun je nutný povolený zápis Issues na GitHub.</p>{% endif %}
     {{ fresh_kanban.render(gh_workspace.lanes,gh_workspace.repo,github_can_move,github_can_refresh,'GitHub','Issue') }}
-    {% if gh_workspace.overview_only %}<p class="dev-source">Hotovo obsahuje poslední načtené uzavřené Issues. <a href="/projects/{{ project.id }}?view=tasks&amp;state=closed">Vyhledat starší uzavřené úkoly</a>.</p>{% endif %}
+  {% if gh_workspace.overview_only %}<p class="dev-source">Hotovo obsahuje poslední načtené uzavřené Issues. <a href="/projects/{{ project.id }}?view=tasks&amp;state=closed">Vyhledat starší uzavřené úkoly</a>.</p>{% endif %}
     {% endif %}
   {% else %}
     <div class="dev-kpis"><div><small>Produkce · nasazený build</small><strong>Neověřeno</strong></div><div><small>Staging · testovaný build</small><strong>Neověřeno</strong></div></div>
