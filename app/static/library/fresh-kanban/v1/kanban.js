@@ -188,13 +188,13 @@
     badge.className="dev-saving";badge.textContent=saving;
     card.querySelector(".dev-move-error")?.remove();
     pending.add(card);card.draggable=false;card.setAttribute("aria-busy","true");
-    card.append(badge);lane.querySelector("h3").after(card);applyFilter();
+    card.append(badge);(lane.querySelector(".dev-lane-description")||lane.querySelector("h3")).after(card);applyFilter();
     if(sync)sync.disabled=true;
     notify(saving);
     if(inDialog){lock(true);dialogNotify(saving);}
     try{
       const data=await transport.move({number:Number(card.dataset.number),lane:lane.dataset.lane,expected:origin.dataset.lane,repository:board.dataset.repository});
-      const msg=data.refresh_required?data.message+" Obnov přehled.":sourceName+" potvrdil přesun "+id+" · "+data.status;
+      const msg=data.refresh_required?data.message+" Obnov přehled.":sourceName+" potvrdil přesun "+id+" · "+data.status+(data.message?" · "+data.message:"");
       notify(msg);
       if(inDialog){
         await loadDetail(card);

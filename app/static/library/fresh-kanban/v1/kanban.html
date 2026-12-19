@@ -9,7 +9,7 @@
 {% macro render(lanes,source_id,can_move,can_refresh,source_name='Zdroj',item_name='Úkol') %}
     <nav class="dev-lane-jump" aria-label="Přejít na sloupec"><label>Sloupec <select id="dev-lane-jump">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label></nav>
     <div class="dev-kanban" id="dev-kanban" data-repository="{{ source_id }}" data-write="{{ '1' if can_move else '0' }}" data-refresh="{{ '1' if can_refresh else '0' }}" data-fresh-kanban aria-label="Kanban {{ source_name }}" style="--fresh-kanban-lanes:{{ lanes|length }}">
-      {% for lane in lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>
+      {% for lane in lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>{% if lane.description %}<p class="dev-lane-description">{{ lane.description }}</p>{% endif %}
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if can_move and i.movable else 'false' }}">
           <div class="dev-card-meta"><small>#{{ i.number }}</small>{% if i.status_conflict %}<small class="dev-card-warning">Konflikt</small>{% elif i.state=='closed' %}<small class="dev-card-closed">Uzavřeno</small>{% endif %}</div>
           <button type="button" class="dev-open-issue" title="{{ i.title }}" aria-label="Otevřít {{ item_name }} #{{ i.number }}: {{ i.title }}"><strong>{{ i.title }}</strong></button>

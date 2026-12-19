@@ -79,8 +79,8 @@
     }
     button(bar,"Kontrola realizace",()=>start("inspect"));
     if(issue.repository.toLowerCase()==="soufekladislav/karel"&&issue.can_edit){
-      if(issue.can_move)button(bar,"Spustit DeepSeek",()=>start("run"),true);
-      button(bar,"Stav vývoje",()=>start("runs"));
+      if(issue.can_move)button(bar,"Spustit realizaci",()=>start("run"),true);
+      button(bar,"Historie operací",()=>start("runs"));
       button(bar,"Zastavit vývoj",()=>start("stop"));
     }
   }

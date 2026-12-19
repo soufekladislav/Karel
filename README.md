@@ -1,4 +1,4 @@
-**Karel 2.0.60** · [Revize projektu, kontrola realizace a nasazení, změny stavů a DeepSeek](docs/LIVE_REVIEW.md)
+**Karel 2.0.61** · [Revize projektu, kontrola realizace a nasazení, změny stavů a DeepSeek](docs/LIVE_REVIEW.md)
 
 **Pilot 2.0.59** · [Příkazy v chatu a vývoj přes DeepSeek](docs/CHAT_GITHUB_PILOT.md)
 

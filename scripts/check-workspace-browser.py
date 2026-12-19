@@ -259,14 +259,14 @@ def main():
                                 page.locator('.dev-issue[data-number="'+num+'"] .dev-open-issue').click()
                                 page.get_by_text("Kontrola realizace",exact=True).click()
                                 page.locator("#dev-detail-extension").get_by_text("Kontrola zdrojů",exact=False).wait_for(timeout=5000)
-                                page.get_by_text("Spustit DeepSeek",exact=True).click()
+                                page.get_by_text("Spustit realizaci",exact=True).click()
                                 confirm=page.get_by_text("Potvrdit provedení",exact=True)
                                 confirm.wait_for(timeout=5000)
                                 assert num not in dispatched
                                 confirm.click()
                                 page.wait_for_function("()=>document.getElementById('dev-dialog-message').textContent.includes('přijal požadavek')",timeout=6000)
                                 assert dispatched.count(num)==1
-                                assert page.locator("#dev-dialog-lane").inner_text()=="Ve vývoji"
+                                assert page.locator("#dev-dialog-lane").inner_text()=="K realizaci"
                                 page.locator(".dev-dialog-header .dev-dialog-close").click()
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2

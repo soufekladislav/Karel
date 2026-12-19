@@ -129,7 +129,7 @@ def render_message_text(value):
 templates.env.filters['message_md'] = render_message_text
 
 STATUS_LABELS = {'todo':'Nezahájeno','working':'Ve vývoji','waiting_user':'Čeká na uživatele','testing':'V testování','done':'Dokončeno','failed':'Chyba','archived':'Archivováno'}
-APP_VERSION = '2.0.60'
+APP_VERSION = '2.0.61'
 
 
 PROJECT_SPEC_KINDS = {
@@ -2148,7 +2148,7 @@ def github_issue_edit_save(request:Request,project_id:int,number:int,title:str=F
 @app.post('/projects/{project_id}/github/board/move')
 def github_board_move(request:Request, project_id:int, body:dict, db:Session=Depends(get_db)):
     """GitHub is authoritative; never accept a local-only transition."""
-    from .services import github_status, github_issue_editor as editor
+    from .services import github_status, github_issue_editor as editor, issue_commands
     from .services.github_snapshot_codec import encode_snapshot
     u=require_user(request,db)
     p=get_project_or_404(db,u,project_id,write=True)
@@ -2170,9 +2170,12 @@ def github_board_move(request:Request, project_id:int, body:dict, db:Session=Dep
     row=next((i for i in snap.get("issues",[]) if i.get("number")==number and i.get("state")=="open"),None)
     if row is None or github_status.projection(row)!=(expected,False):
         return JSONResponse({"ok":False,"error":"Snímek se změnil. Obnov data."},status_code=409)
+    dispatch_message=None
     try:
         with GitHubReader(token=settings.github_projects_write_token) as reader:
             verified=github_status.move(reader,link.repository_full_name,number,settings.github_allowed_owners,expected,lane)
+            if lane=="ready" and expected!=lane and repo.lower()=="soufekladislav/karel":
+                dispatch_message,_=issue_commands.dispatch_ready(reader,link.repository_full_name,verified)
     except GitHubSyncError as exc:
         # A remote request may have partially succeeded; invalidate cache and
         # let the next live refresh show the actual authoritative source.
@@ -2205,7 +2208,7 @@ def github_board_move(request:Request, project_id:int, body:dict, db:Session=Dep
         return JSONResponse({"ok":True,"refresh_required":True,"message":"GitHub potvrdil změnu; místní přehled obnov."})
     if expected!=lane:
         integration_health.record("github_write","verified","Pracovní stav Issue potvrzen na GitHubu.")
-    return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane],"labels":editor._issue(verified)["labels"]})
+    return JSONResponse({"ok":True,"status":dict(GITHUB_LANES)[lane],"labels":editor._issue(verified)["labels"],"message":dispatch_message or "Pracovní stav potvrzen."})
 
 
 @app.post('/projects/{project_id}/github/board/refresh')

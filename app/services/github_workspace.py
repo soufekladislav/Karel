@@ -6,6 +6,8 @@ from .github_status import projection
 from .github_connector import choose_project_docs
 
 LANES = (("backlog","Backlog"),("ready","K realizaci"),("working","Ve vývoji"),("testing","K testování"),("release","K nasazení"),("done","Hotovo"))
+LANE_DESCRIPTIONS={"backlog":"Náměty a úkoly k upřesnění.","ready":"Schválené úkoly čekající na zahájení práce.","working":"Karel realizuje zadání a provádí automatické kontroly.","testing":"Realizované úkoly připravené k uživatelskému ověření.","release":"Schválené úpravy připravené k nasazení.","done":"Dokončené, nasazené a ověřené úkoly."}
+
 STATUS = {"backlog":"backlog","todo":"ready","to do":"ready","ready":"ready","k realizaci":"ready","nezahájeno":"ready","in progress":"working","working":"working","ve vývoji":"working","realizace":"working","in review":"testing","testing":"testing","k testování":"testing","v testování":"testing","done":"done","hotovo":"done","completed":"done","in testing":"testing","review":"testing","ready for review":"testing","ready for testing":"testing","ready for release":"testing","in development":"working","to-do":"ready","plánováno":"backlog","plánované":"backlog","čeká":"ready","rozpracováno":"working","v realizaci":"working","dokončeno":"done"}
 def workspace(link):
     snap = decode_snapshot(link.snapshot_json) if link else {}
@@ -62,7 +64,7 @@ def workspace(link):
             current_runs.setdefault((run.get("name"),run.get("head_sha")),run)
     return dict(available=bool(snap),base=base,repo=repo,sha=sha,
         fetched_at=snap.get("fetched_at"),error=bool(link and link.last_error),partial=any((snap.get("partial") or {}).get(k) for k in ("issues","prs","milestones","releases")),
-        lanes=[dict(key=k,label=label,items=lanes[k]) for k,label in LANES],
+        lanes=[dict(key=k,label=label,description=LANE_DESCRIPTIONS[k],items=lanes[k]) for k,label in LANES],
         issues=issues,open_count=(snap.get("counts",{}).get("open_issues",sum(i["state"]=="open" for i in issues)) if snap.get("overview_only") else sum(i["state"]=="open" for i in issues)),
         overview_only=bool(snap.get("overview_only")),overview_counts=snap.get("overview_counts",{}),
         testing_count=len(lanes["testing"]),working_count=len(lanes["working"]),
