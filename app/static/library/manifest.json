@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.2.3",
+  "version": "1.3.0",
   "canonical": {
     "repository": "soufekladislav/Karel",
     "path": "app/static/library"
@@ -436,11 +436,11 @@
     },
     {
       "id": "fresh-voice",
-      "title": "Fresh Voice – předčítání textu",
-      "version": "2.0.2",
+      "title": "Fresh Voice – diktování a předčítání",
+      "version": "3.0.0",
       "category": "UI / přístupnost a hlas",
-      "status": "pilot · čeká na mobilní přejímku",
-      "description": "Jeden český hlas v prohlížeči (Piper/WASM), předpříprava po otevření chatu, start/stop, krátké úseky, bez hlasu OS, Engine a kreditů. Fresh Chat distribuuje připnutý model.",
+      "status": "pilot · potřebuje Engine a mobilní přejímku",
+      "description": "Centrální hlasový kontrakt, MediaRecorder, PCM a MP3, bez povinného modelu. V2 zachována jako volitelný offline pilot.",
       "tags": [
         "voice",
         "hlas",
@@ -450,36 +450,24 @@
         "Fresh Chat",
         "Advisor"
       ],
-      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-voice/v2",
+      "source": "https://github.com/soufekladislav/Karel/tree/main/app/static/library/fresh-voice/v3",
       "source_label": "Fresh Library · kanonický balíček",
-      "spec": "/static/library/fresh-voice/v2/README.md",
+      "spec": "/static/library/fresh-voice/v3/README.md",
       "assets": [
         {
           "label": "JavaScript modul",
-          "url": "/static/library/fresh-voice/v2/voice.mjs"
+          "url": "/static/library/fresh-voice/v3/voice.mjs"
         },
         {
           "label": "TypeScript typy",
-          "url": "/static/library/fresh-voice/v2/voice.d.mts"
-        },
-        {
-          "label": "Připnutý hlas a WASM",
-          "url": "/static/library/fresh-voice/v2/assets.json"
+          "url": "/static/library/fresh-voice/v3/voice.d.mts"
         }
       ],
-      "directory": "fresh-voice/v2",
+      "directory": "fresh-voice/v3",
       "files": [
-        "fresh-voice/v2/ESPEAK-COPYING.txt",
-        "fresh-voice/v2/JIRKA-MODEL-CARD.txt",
-        "fresh-voice/v2/ONNX-LICENSE.txt",
-        "fresh-voice/v2/PIPER-WASM-BUILD.md",
-        "fresh-voice/v2/README.md",
-        "fresh-voice/v2/THIRD-PARTY.md",
-        "fresh-voice/v2/assets.json",
-        "fresh-voice/v2/build-assets.mjs",
-        "fresh-voice/v2/voice.d.mts",
-        "fresh-voice/v2/voice.mjs",
-        "fresh-voice/v2/worker.js"
+        "fresh-voice/v3/README.md",
+        "fresh-voice/v3/voice.d.mts",
+        "fresh-voice/v3/voice.mjs"
       ],
       "kind": "component",
       "dependencies": []
