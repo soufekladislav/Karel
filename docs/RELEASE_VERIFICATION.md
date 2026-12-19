@@ -41,3 +41,6 @@ Následující body jsou historické; aktuální závazná přejímka a migrace:
 - Upravit název/popisek, štítky, řešitele a milestone, ověřit originál. Upravit totéž z GitHubu a ověřit obnovu v Karlovi; při zastaralé revizi editor nesmí přepsat změny.
 - Explicitně uzavřít testovací Issue a ověřit Hotovo. Ověřit zákaz zápisu pro neoprávněného uživatele a při nedostupném GitHubu zachování posledního snímku.
 - Až po přejímce aktualizovat stavy #6/#9/#20; #7 přeorientovat na odstranění historických Projects vazeb, ne na jejich další rozvoj. Žádné automatické zavírání skutečných Issues.
+
+### Publikace pro centrální EXON kontrolér (2.0.61)
+Po úspěšném main runu `Karel sanity and connector tests` navazující job `publish` stáhne přesný CI artefakt `karel-release`, ověří `source_commit` a ZIP SHA-256 a publikuje pouze `download/karel.zip`, `download/manifest.json` a `download/karel.sha256` jako bot commit s jediným rodičem – prověřeným zdrojovým commitem. Push bez force, stale main se odmítne. Publikace není nasazení; kontrolér v repo AI---chat ověřuje tuto identitu, preflight a schválený příkaz. Do produkce až po úspěchu preflight, záloze, restartu a ověření živé verze. GitHub Issues zůstávají otevřené do odpovídající přejímky.
