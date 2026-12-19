@@ -56,3 +56,39 @@ jobs:
             download/fresh-library.zip
             download/fresh-library-manifest.json
           if-no-files-found: error
+
+  publish:
+    # Publication alone never deploys. The EXON controller independently verifies this run,
+    # immutable source/manifest and explicit approval of the deployment request.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: karel-release
+          path: download/
+      - name: Publish only verified Karel runtime package
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          python - <<'PY'
+          import os, hashlib, json
+          from pathlib import Path
+          root=Path('download')
+          m=json.loads((root/'manifest.json').read_text())
+          assert m['source_commit']==os.environ['GITHUB_SHA'] and m['archive']=='karel.zip'
+          assert hashlib.sha256((root/'karel.zip').read_bytes()).hexdigest()==m['sha256']
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f -- download/karel.zip download/manifest.json download/karel.sha256
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Publish verified Karel runtime overlay [skip ci]'
+          git push origin HEAD:main
