@@ -34,3 +34,5 @@
 .dev-saving::before{content:"";flex:none;width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:fresh-kanban-spin .8s linear infinite}
 @keyframes fresh-kanban-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.dev-saving::before{animation:none}}
+
+.dev-lane-description{font-size:11px;line-height:1.45;color:var(--fc-color-text-muted,#66736b);margin:0 6px 6px;min-height:3em}

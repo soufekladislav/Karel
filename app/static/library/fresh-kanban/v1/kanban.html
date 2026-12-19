@@ -1,4 +1,4 @@
-{# Fresh Kanban v1.0.1: one board per page, host passes normalized data. #}
+{# Fresh Kanban v1.1.0: one board per page, host passes normalized data. #}
 {% import 'library/fresh-dialog/v1/dialog.html' as fresh_dialog %}
 {% macro assets(version) %}
 <link rel="stylesheet" href="/static/library/fresh-dialog/v1/dialog.css?v={{ version }}">
@@ -9,7 +9,7 @@
 {% macro render(lanes,source_id,can_move,can_refresh,source_name='Zdroj',item_name='Úkol') %}
     <nav class="dev-lane-jump" aria-label="Přejít na sloupec"><label>Sloupec <select id="dev-lane-jump">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label></nav>
     <div class="dev-kanban" id="dev-kanban" data-repository="{{ source_id }}" data-write="{{ '1' if can_move else '0' }}" data-refresh="{{ '1' if can_refresh else '0' }}" data-fresh-kanban aria-label="Kanban {{ source_name }}" style="--fresh-kanban-lanes:{{ lanes|length }}">
-      {% for lane in lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>
+      {% for lane in lanes %}<section class="dev-lane" data-lane="{{ lane.key }}"><h3><span>{{ lane.label }}</span><small>{{ lane['items']|length }}</small></h3>{% if lane.description %}<p class="dev-lane-description">{{ lane.description }}</p>{% endif %}
         {% for i in lane['items'] %}<article class="dev-issue" data-number="{{ i.number }}" data-milestone="{{ i.milestone_key or '__none' }}" draggable="{{ 'true' if can_move and i.movable else 'false' }}">
           <div class="dev-card-meta"><small>#{{ i.number }}</small>{% if i.status_conflict %}<small class="dev-card-warning">Konflikt</small>{% elif i.state=='closed' %}<small class="dev-card-closed">Uzavřeno</small>{% endif %}</div>
           <button type="button" class="dev-open-issue" title="{{ i.title }}" aria-label="Otevřít {{ item_name }} #{{ i.number }}: {{ i.title }}"><strong>{{ i.title }}</strong></button>
@@ -22,6 +22,7 @@
         <div id="dev-dialog-data" hidden>
           <div class="dev-dialog-meta"><div><small>Pracovní stav</small><strong id="dev-dialog-lane"></strong></div><div><small>Stav {{ item_name }}</small><strong id="dev-dialog-state"></strong></div><div><small>Řeší</small><span id="dev-dialog-assignees"></span></div><div><small>Release</small><span id="dev-dialog-milestone"></span></div><div><small>Štítky</small><span id="dev-dialog-labels"></span></div><div><small>Aktualizováno ve zdroji</small><span id="dev-dialog-updated"></span></div></div>
           <form id="dev-dialog-move" class="dev-dialog-move" hidden><label>Pracovní stav<select class="dev-move" name="lane">{% for lane in lanes %}<option value="{{ lane.key }}">{{ lane.label }}</option>{% endfor %}</select></label><button class="btn primary small" type="submit">Uložit přesun</button></form>
+          <div id="dev-detail-extension" hidden></div>
           <section><h3>Zadání</h3><div id="dev-dialog-body" class="dev-dialog-body"></div></section>
           <form id="dev-dialog-edit" class="form-grid dev-dialog-edit" hidden>
             <label>Název<input name="title" maxlength="250" required></label>

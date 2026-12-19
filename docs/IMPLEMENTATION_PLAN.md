@@ -28,3 +28,6 @@ Jedna hlavní realizační větev práce a krátké samostatné přejímky; bez 
 
 ## Definition of Done
 Doložený uživatelský výsledek, verze dokumentů a kódu, GitHub Issue/PR, automatické testy, reálný akceptační scénář, zaznamenaná přejímka, produkční důkaz pokud je součástí rozsahu. Žádná duplicita sdílených komponent. Změnu architektury a rozsahu aktualizovat v dokumentaci. 
+
+### Interní pilot M3 dne 19. 12. 2026 (schválen vlastníkem)
+Zrychlený pilot #10/#17 nezávisle na dokončení chatové přejímky. Začít jedním až dvěma malými Issues. Schválené zadání → kontrola Karlem → programování → kontrola a nejvýše jedna oprava → izolované automatické testy → návrh PR a ověřený přesun do testing. Při chybě viditelná historie, žádný neověřený posun. Běžnému uživateli nezobrazovat náklady; centralizovaný přehled pro superadmin. Přímé produkční nasazení až po schválení konkrétního buildu, ruční ověření po nasazení; staging volitelný podle projektu. Integrace Harness a rozšíření na ostatní repo až po první reálné přejímce.

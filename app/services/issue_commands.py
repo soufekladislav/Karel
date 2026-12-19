@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..models import GitHubRepoLink, ProjectEvent
-from . import github_issue_editor as editor, github_status as status
+from . import github_issue_editor as editor, github_status as status, live_review
 from .github_connector import GitHubReader, GitHubSyncError, _scrub_document, validate_repository
 from .github_snapshot_codec import decode_snapshot, encode_snapshot
 
@@ -27,13 +27,26 @@ def fold(s):
 
 
 def recognized(body):
-    return 'approval_token' in body or VERB.match(fold(str(body.get('message','')).strip()))
+    text=fold(str(body.get('message','')).strip())
+    return 'approval_token' in body or VERB.match(text) or live_review.intent(text) or state_request(text)
+
+
+def state_request(text):
+    return re.match(r'^(?:karle[, ]+)?(?:prosim(?: te)?[, ]+)?(?:nastav|zmen|prehod|presun|posun|zarad|vrat)\b',text) and (
+        'stav' in text or any(word in text for word in TARGET))
 
 
 def parse(message, previous=''):
     raw = message.strip()
     text = fold(raw)
     match = VERB.match(text)
+    if 'stav' in text and state_request(text) and not re.search(r'\b(nazev|popis|zadani)\b',text):
+        head_only=text.replace(':',' ')
+        raw=head_only
+        text=head_only
+    if state_request(text) and ':' not in text and not re.search(r'\b(zacni|spust|naprogramuj|programovat|programovani|nazev|popis|zadani)\b',text):
+        text = 'presun '+text
+        match = VERB.match(text)
     if not match:
         return None
     verb = match[1]
@@ -74,7 +87,8 @@ def parse(message, previous=''):
         if not code or re.search(r'\b(ne|nezacni|nespoustej|neprogramuj|bez)\b',h):
             raise GitHubSyncError('Pro spuštění napiš například „Začni programovat #40“.')
         return dict(op='run',number=n)
-    targets = {v for k,v in TARGET.items() if k in h}
+    destination=re.split(r'\s+(?:do|na)\s+',h)[-1]
+    targets = {v for k,v in TARGET.items() if k in destination}
     if len(targets)!=1:
         raise GitHubSyncError('Do kterého sloupce mám úkol přesunout? Uveď číslo a cílový stav.')
     return dict(op='move',number=n,lane=targets.pop())
@@ -88,6 +102,25 @@ def latest(reader, repo, n):
     runs = reader._request('GET',f'/repos/{repo}/actions/workflows/{WORKFLOW}/runs',
                            params={'per_page':100,'event':'workflow_dispatch'})['workflow_runs']
     return next((r for r in runs if r['display_title'].startswith(f'Karel #{n} · ')),None)
+
+
+def dispatch_ready(reader,repo,row,sha=None,check_active=True):
+    n=row['number']
+    if repo.lower()!='soufekladislav/karel' or status.projection(row)!=('ready',False):
+        return 'Úkol čeká. Programování je povoleno pouze pro schválený pilot Karla.',False
+    try:
+        if check_active:
+            run=latest(reader,repo,n)
+            if run and run['status']!='completed':
+                return 'Vývoj už čeká nebo běží. Ověř historii operací.',False
+        if len(row['title']+'\n'+(row.get('body') or ''))>16000:
+            return 'Zadání přesahuje 16 000 znaků. Rozděl úkol.',False
+        sha=sha or reader._request('GET',f'/repos/{repo}/commits/main')['sha']
+        reader._request('POST',f'/repos/{repo}/actions/workflows/{WORKFLOW}/dispatches',
+            data={'ref':'main','inputs':{'issue':str(n),'base':sha,'digest':content_hash(row)}})
+    except GitHubSyncError:
+        return 'Stav K realizaci uložen. Spuštění nepotvrzeno; ověř historii operací.',False
+    return 'Úkol zařazen. GitHub přijal požadavek; skutečné zahájení potvrdí běh.',True
 
 
 def prepare(reader, repo, owners, cmd):
@@ -106,11 +139,41 @@ def prepare(reader, repo, owners, cmd):
     if op in ('run','runs','stop'):
         if repo.lower()!='soufekladislav/karel':
             raise GitHubSyncError('Programování je v pilotu povoleno pouze pro repozitář Karla.')
-        run = latest(reader,repo,n)
+        try:
+            run = latest(reader,repo,n)
+        except GitHubSyncError as exc:
+            raise GitHubSyncError('Ověř přístup k Actions a workflow karel-coding.yml ve výchozí větvi. '+str(exc)) from exc
         if op=='runs':
             if not run:
                 return 'V posledních 100 bězích jsem pro tento úkol nenašel vývoj.',None
-            return f"Vývoj #{n} · {run['conclusion'] or run['status']}\n{run['html_url']}",None
+            from datetime import timezone
+            names={'in_progress':'běží','queued':'ve frontě','waiting':'čeká','success':'dokončeno',
+                   'failure':'chyba','cancelled':'zastaveno','skipped':'přeskočeno','timed_out':'vypršel čas','completed':'dokončeno'}
+            output=f"Realizace #{n} · {names.get(run.get('conclusion') or run['status'],'čeká')}"
+            start=run.get('run_started_at') or run.get('created_at')
+            end=run.get('updated_at') if run.get('status')=='completed' else datetime.now(timezone.utc).isoformat()
+            try:
+                seconds=max(0,int((datetime.fromisoformat(end.replace('Z','+00:00'))-datetime.fromisoformat(start.replace('Z','+00:00'))).total_seconds()))
+                output+=f" · čas {seconds//60} min {seconds%60} s"
+            except (TypeError,ValueError,AttributeError): pass
+            output+='\nHistorie operací (GitHub Actions):'
+            runs=reader._request('GET',f'/repos/{repo}/actions/workflows/{WORKFLOW}/runs',params={'per_page':100,'event':'workflow_dispatch'})['workflow_runs']
+            for previous in [r for r in runs if r['display_title'].startswith(f'Karel #{n} · ')][:5]:
+                output+=f"\n{str(previous.get('created_at',''))[:19].replace('T',' ')} UTC · {names.get(previous.get('conclusion') or previous.get('status'),'čeká')} · běh {int(previous['id'])} · pokus Actions {int(previous.get('run_attempt') or 1)}"
+                if previous['id']==run['id']:
+                    jobs=reader._request('GET',f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs",optional=True) or {}
+                    for job in jobs.get('jobs',[]):
+                        label={'claim':'Zahájení realizace','generate':'Kontrola a programování','verify':'Automatické testy','publish':'Příprava PR','handoff':'Předání do testování'}.get(job.get('name'))
+                        if label:
+                            output+='\n'+label+' · '+names.get(job.get('conclusion') or job.get('status'),'čeká')
+                            for step in job.get('steps',[]):
+                                if step.get('name') in ('Kontrola zadání Karlem','Programování a revize Karlem · pokus 1','Vráceno k opravě · pokus 2','Automatické testy','Příprava Pull Requestu','Předání do testování'):
+                                    output+='\n  '+step['name']+' · '+names.get(step.get('conclusion') or step.get('status'),'čeká')
+                output+=f"\nhttps://github.com/{repo}/actions/runs/{int(previous['id'])}"
+            if run.get('conclusion')=='success':
+                prs=reader._request('GET',f'/repos/{repo}/pulls',params={'state':'all','head':f"soufekladislav:karel/issue-{n}-{int(run['id'])}"},optional=True)
+                if prs: output+=f"\nhttps://github.com/{repo}/pull/{int(prs[0]['number'])}"
+            return output,None
         active = run and run['status']!='completed'
         if op=='stop':
             if not active:
@@ -120,14 +183,17 @@ def prepare(reader, repo, owners, cmd):
             return 'Zastavit vývoj',args
         if active:
             raise GitHubSyncError('Vývoj už čeká nebo běží. '+run['html_url'])
+        if len(row['title']+'\n'+(row.get('body') or ''))>16000:
+            raise GitHubSyncError('Zadání přesahuje 16 000 znaků. Rozděl ho před spuštěním vývoje.')
         cmd['sha']=reader._request('GET',f'/repos/{repo}/commits/main')['sha']
-        args['Vývoj']='Ve vývoji · DeepSeek přes AI Engine · návrh PR'
+        args['Vývoj']='K realizaci · Karel zkontroluje zadání a spustí vývoj'
+        args['Zpracování']='Kontrola zadání, programování, revize, automatické testy a předání do testování.'
         args['Zdroj']=cmd['sha'][:12]
         args['Zadání']=_scrub_document(row.get('body') or '')[:1500]
     if op in ('move','run'):
         if conflict or row.get('state')!='open':
             raise GitHubSyncError('Nejprve vyřeš konflikt štítků nebo zavřené Issue.')
-        args['Stav']=LANES[lane]+' → '+LANES[cmd.get('lane','working')]
+        args['Stav']=LANES[lane]+' → '+LANES[cmd.get('lane','ready')]
         return ('Přesunout a spustit programování' if op=='run' else 'Přesunout úkol'),args
     if op=='replace':
         if (row.get('body') or '').count(cmd['old'])!=1:
@@ -155,18 +221,15 @@ def execute(reader, repo, owners, cmd):
                 raise GitHubSyncError('Vývoj již běží.')
             if reader._request('GET',f'/repos/{repo}/commits/main')['sha']!=cmd['sha']:
                 raise GitHubSyncError('Main se změnil. Připrav nový návrh.')
-        lane=cmd.get('lane','working')
+        lane=cmd.get('lane','ready')
         saved=status.move(reader,repo,n,owners,status.projection(row)[0],lane)
-        if op=='move':
+        if op=='move' and not (lane=='ready' and status.projection(row)[0]!=lane and repo.lower()=='soufekladislav/karel'):
             return saved,'GitHub potvrdil stav „'+LANES[lane]+'“',True
+        if op=='move':
+            return saved,*dispatch_ready(reader,repo,saved)
         if content_hash(row)!=content_hash(saved):
             return saved,'Stav změněn, zadání se změnilo. Vývoj nezahájen',False
-        try:
-            reader._request('POST',f'/repos/{repo}/actions/workflows/{WORKFLOW}/dispatches',
-                data={'ref':'main','inputs':{'issue':str(n),'base':cmd['sha'],'digest':content_hash(row)}})
-        except GitHubSyncError as exc:
-            return saved,'Stav Ve vývoji uložen. Spuštění nepotvrzeno. '+str(exc),False
-        return saved,'GitHub potvrdil stav Ve vývoji a přijal požadavek. Běh ověř přes „Stav programování #'+str(n)+'“',True
+        return saved,*dispatch_ready(reader,repo,saved,cmd['sha'],check_active=False)
     body = row.get('body') or ''
     title = row['title']
     if op=='title':
@@ -190,6 +253,24 @@ def lock(db, link, repo):
     return current
 
 
+def audit_request(body):
+    if 'approval_token' in body:
+        return None
+    text=fold(str(body.get('message','')).strip())
+    if not live_review.intent(text) or (VERB.match(text) and VERB.match(text)[1] not in ('stav','ukaz','zobraz','nacti')):
+        return None
+    numbers=set(NUMBER.findall(text))
+    if len(numbers)>1:
+        raise GitHubSyncError('Pro kontrolu realizace zadej jedno číslo úkolu.')
+    n=int(numbers.pop()) if numbers else None
+    return n,bool(not n and re.search(r'nasazen|produkci|verz',text) and 'reviz' not in text)
+
+
+def run_review(link, n=None, deploy_only=False):
+    with GitHubReader(token=settings.github_read_token or settings.github_projects_write_token) as reader:
+        return live_review.review(reader,link.repository_full_name,settings.github_allowed_owners,n,deploy_only)
+
+
 def handle(db, user, link, body, revision):
     if not recognized(body):
         return {'handled':False}
@@ -204,13 +285,15 @@ def handle(db, user, link, body, revision):
             if not cmd:
                 return {'handled':False}
             label,args=prepare(reader,repo,owners,cmd)
+            if 'expected_revision' in body and cmd.get('revision')!=body['expected_revision']:
+                raise GitHubSyncError('Zadání bylo změněno. Otevři detail znovu.')
             if args is None:
                 return {'output':label}
             return {'output':'Zkontroluj prosím návrh a potvrď provedení. Platí 10 minut.',
                     'work':dict(request_id=rid,label=label,operation='github.'+cmd['op'],arguments=args),
                     'approval_token':signer.dumps([scope,cmd])}
         saved,cmd=signer.loads(body['approval_token'],max_age=600)
-        if saved!=scope:
+        if saved!=scope or ('expected_number' in body and body['expected_number']!=cmd.get('number')):
             raise ValueError()
         lock(db,link,repo)
         used=db.scalar(select(ProjectEvent.id).where(ProjectEvent.project_id==link.project_id,

@@ -60,7 +60,9 @@
     const lane=laneFor(issue.lane);if(lane&&card.closest(".dev-lane")!==lane)lane.append(card);
     applyFilter();
   }
+  const extension=byId("dev-detail-extension");
   function editMode(on){
+    if(extension)extension.hidden=on||!extension.childElementCount;
     editForm.hidden=!on;editToggle.hidden=on||!activeIssue?.can_edit;
     moveForm.hidden=on||!activeIssue?.can_move||activeCard.closest(".dev-lane").dataset.lane!==activeIssue.lane;
     dirty=false;
@@ -105,6 +107,26 @@
     fullEdit.href=transport.editUrl(issue.number);
     fullEdit.hidden=!issue.can_edit;
     github.href=issue.url;github.hidden=false;
+    if(extension){
+      extension.replaceChildren();
+      transport.detailActions?.(extension,issue,async action=>{
+        if(busy||dirty||issue!==activeIssue||!dialog.open||!editForm.hidden)return;
+        lock(true);
+        let receipt="";
+        try{
+          const result=await action();
+          receipt=result?.message||"";
+          if(result?.reload){
+            const data=await transport.load(issue.number,board.dataset.repository,detailRequest.signal);
+            syncCard(activeCard,data.issue);
+            renderDetail(data.issue);
+          }
+          if(receipt)dialogNotify(receipt);
+        }catch(error){
+          dialogNotify((receipt?receipt+" Obnov detail. ":"")+error.message);
+        }finally{lock(false);}
+      });
+    }
     detailData.hidden=false;editMode(false);
     if(issue.status_conflict)dialogNotify("Rozporné pracovní štítky. Oprav je ve všech nastaveních Issue.");
     else if(activeCard.closest(".dev-lane").dataset.lane!==issue.lane)dialogNotify(sourceName+" už má jiný pracovní stav. Zavři detail a obnov nástěnku před přesunem.");
@@ -131,6 +153,7 @@
   const dialogControl=dialog?window.FreshDialog.bind(dialog,{canClose:()=>!busy&&(!dirty||window.confirm("Zahodit neuložené změny?")),onClose:()=>{
     detailRequest?.abort();++requestId;
     const card=activeCard;activeCard=activeIssue=null;dirty=false;
+    extension?.replaceChildren();
     detailData.hidden=true;editForm.reset();editForm.elements.revision.value="";
     byId("dev-dialog-body").replaceChildren();byId("dev-dialog-comments").replaceChildren();
     ["dev-dialog-heading","dev-dialog-repo","dev-dialog-lane","dev-dialog-state","dev-dialog-assignees","dev-dialog-milestone","dev-dialog-labels","dev-dialog-updated","dev-dialog-comment-count"].forEach(id=>byId(id).textContent="");
@@ -165,13 +188,13 @@
     badge.className="dev-saving";badge.textContent=saving;
     card.querySelector(".dev-move-error")?.remove();
     pending.add(card);card.draggable=false;card.setAttribute("aria-busy","true");
-    card.append(badge);lane.querySelector("h3").after(card);applyFilter();
+    card.append(badge);(lane.querySelector(".dev-lane-description")||lane.querySelector("h3")).after(card);applyFilter();
     if(sync)sync.disabled=true;
     notify(saving);
     if(inDialog){lock(true);dialogNotify(saving);}
     try{
       const data=await transport.move({number:Number(card.dataset.number),lane:lane.dataset.lane,expected:origin.dataset.lane,repository:board.dataset.repository});
-      const msg=data.refresh_required?data.message+" Obnov přehled.":sourceName+" potvrdil přesun "+id+" · "+data.status;
+      const msg=data.refresh_required?data.message+" Obnov přehled.":sourceName+" potvrdil přesun "+id+" · "+data.status+(data.message?" · "+data.message:"");
       notify(msg);
       if(inDialog){
         await loadDetail(card);

@@ -43,6 +43,20 @@ class FreshChatHostTests(unittest.TestCase):
         return host.new_session(self.db, self.owner, self.project, "owner",
             "browser-group", "tasks", "a" * 32)
 
+    def test_project_review_does_not_require_write_permission(self):
+        self.owner.role='superadmin'
+        self.db.add(GitHubRepoLink(project_id=self.project.id,repository_full_name='demo/Karel'))
+        self.db.commit()
+        req=SimpleNamespace(headers={'Authorization':'Bearer '+'s'*48})
+        payload=dict(self.issue(),message='Udělej mi prosím revizi v Karlovi co máme a co nemáme hotové.')
+        with patch.object(host.settings,'github_projects_write_enabled',False),patch(
+                'app.services.issue_commands.run_review',return_value={'output':'OK'}) as review:
+            self.assertEqual(main.fresh_chat_work(req,payload,self.db),{'output':'OK'})
+            self.assertEqual(review.call_args.args[1:],(None,False))
+            result=main.fresh_chat_work(req,dict(payload,message='Změň stav #40 na Ve vývoji'),self.db)
+            self.assertIn('není povolen',result['output'])
+            review.assert_called_once()
+
     def test_command_once_and_scoped(self):
         from uuid import uuid4
         self.owner.role='superadmin'

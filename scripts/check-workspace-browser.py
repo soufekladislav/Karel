@@ -25,7 +25,7 @@ def main():
         os.environ.update(APP_URL=origin,KAREL_ENV="development",SESSION_HTTPS_ONLY="false",
             APP_SECRET="browser-acceptance-test-only-0123456789",DATABASE_URL="sqlite:///"+tmp+"/test.db",
             ADMIN_EMAIL="qa@example.invalid",ADMIN_PASSWORD="test-only-password",ADMIN_NAME="QA Admin",
-            SUPERADMIN_EMAIL="qa@example.invalid",KAREL_FRESH_CHAT_ENABLED="false",GITHUB_ALLOWED_OWNERS="demo",
+            SUPERADMIN_EMAIL="qa@example.invalid",KAREL_FRESH_CHAT_ENABLED="false",GITHUB_ALLOWED_OWNERS="soufekladislav",
             GITHUB_READ_TOKEN="test-read",GITHUB_PROJECTS_WRITE_TOKEN="test-write",GITHUB_PROJECTS_WRITE_ENABLED="true",FRESH_AI_ENGINE_API_KEY="")
         from app.main import app
         from app import main as app_main
@@ -45,9 +45,9 @@ def main():
             for project,kind in ((p,"Vývoj aplikace / GitHub"),(wp,"WordPress / WooCommerce"),(general,"Jiný digitální projekt")):
                 db.add(ProjectMemory(project_id=project.id,kind="project_type",title="Typ",content=kind))
             db.add(ProjectMemory(project_id=p.id,kind="business_goal",title="Cíl",content="Ověření jednotného rozhraní."))
-            db.add(GitHubRepoLink(project_id=p.id,repository_full_name="demo/Karel",
+            db.add(GitHubRepoLink(project_id=p.id,repository_full_name="soufekladislav/Karel",
                 last_synced_at=datetime.utcnow(),snapshot_json=json.dumps({
-                    "repository":"demo/Karel","description":"Testovací repozitář",
+                    "repository":"soufekladislav/Karel","description":"Testovací repozitář",
                     "source_commit_sha":"a"*40,"fetched_at":"2026-01-01T10:00:00Z",
                     "counts":{"open_issues":20,"issues_loaded":20,"prs_loaded":0,"projects_loaded":0,"workflow_runs":0},
                     "pull_requests":[],"projects_v2":[],"workflow_runs":[],"milestones":[],"releases":[],
@@ -63,17 +63,30 @@ def main():
         remote[20]["state"]="closed"
         source_snapshot["issues"][-1]["state"]="closed"
         definitions=set()
+        dispatched=[]
+        from app.services import issue_commands,live_review
+        live_review.runtime=lambda url,service: "2.0.60"
+
         class FakeGitHub:
             def __init__(self,**_):pass
             def __enter__(self):return self
             def __exit__(self,*_):pass
             def snapshot(self,*_,**__):return dict(copy.deepcopy(source_snapshot),issues=[_issue(x) for x in remote.values()])
+            def pages(self,path,**kw):
+                return list(remote.values()) if path.endswith('/issues') else []
             def _request(self,method,path,**kwargs):
-                if path.startswith("/repos/demo/Karel/labels/") and method=="GET":
+                if path.endswith('/commits/main'):return {"sha":"a"*40}
+                if path.count('/')==3:return {"full_name":path[7:],"default_branch":"main"}
+                if path.endswith('/runs'):return {"workflow_runs":[]}
+                if '/contents/' in path:return None
+                if path.endswith('/dispatches') and method=="POST":
+                    dispatched.append(kwargs["data"]["inputs"]["issue"])
+                    return None
+                if path.startswith("/repos/soufekladislav/Karel/labels/") and method=="GET":
                     name=unquote(path.rsplit("/",1)[1]);return {"name":name} if name in definitions else None
-                if path=="/repos/demo/Karel/labels" and method=="POST":
+                if path=="/repos/soufekladislav/Karel/labels" and method=="POST":
                     definitions.add(kwargs["data"]["name"]);return kwargs["data"]
-                if path.startswith("/repos/demo/Karel/issues/"):
+                if path.startswith("/repos/soufekladislav/Karel/issues/"):
                     parts=path.split("/");row=remote[int(parts[5])]
                     if len(parts)==6 and method=="GET":return copy.deepcopy(row)
                     if len(parts)==6 and method=="PATCH":
@@ -86,6 +99,7 @@ def main():
                         name=unquote(parts[7]);row["labels"]=[x for x in row["labels"] if x["name"]!=name];return None
                 raise AssertionError((method,path))
         app_main.GitHubReader=FakeGitHub
+        issue_commands.GitHubReader=FakeGitHub
         server=uvicorn.Server(uvicorn.Config(app,host="127.0.0.1",port=8765,log_level="warning"))
         thread=threading.Thread(target=server.run,daemon=True);thread.start()
         try:
@@ -98,7 +112,7 @@ def main():
             errors=[]
             output=ROOT/"qa-artifacts";output.mkdir(exist_ok=True)
             with sync_playwright() as pw:
-                browser=pw.chromium.launch()
+                browser=pw.chromium.launch(executable_path=os.getenv("KAREL_BROWSER") or None)
                 for w,h in ((1440,900),(375,812)):
                     context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=1)
                     context.route("**/*",lambda route:route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
@@ -238,6 +252,22 @@ def main():
                                     page.locator("#dev-sync").click()
                                 page.wait_for_function("""()=>document.querySelector('.dev-issue[data-number="1"]').closest('.dev-lane').dataset.lane==='ready'""")
                                 page.wait_for_load_state("networkidle")
+                                page.get_by_text("Revize projektu",exact=True).click()
+                                page.locator("#dev-review-result").get_by_text("otevřeno 19",exact=False).wait_for(timeout=5000)
+                                page.locator("#dev-review-result summary").click()
+                                num="3" if w==1440 else "4"
+                                page.locator('.dev-issue[data-number="'+num+'"] .dev-open-issue').click()
+                                page.get_by_text("Kontrola realizace",exact=True).click()
+                                page.locator("#dev-detail-extension").get_by_text("Kontrola zdrojů",exact=False).wait_for(timeout=5000)
+                                page.get_by_text("Spustit realizaci",exact=True).click()
+                                confirm=page.get_by_text("Potvrdit provedení",exact=True)
+                                confirm.wait_for(timeout=5000)
+                                assert num not in dispatched
+                                confirm.click()
+                                page.wait_for_function("()=>document.getElementById('dev-dialog-message').textContent.includes('přijal požadavek')",timeout=6000)
+                                assert dispatched.count(num)==1
+                                assert page.locator("#dev-dialog-lane").inner_text()=="K realizaci"
+                                page.locator(".dev-dialog-header .dev-dialog-close").click()
                             if label=="settings" and w==1440:
                                 assert page.locator(".fresh-card-grid").evaluate("(e)=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==2
                             if label.endswith("-staging"):

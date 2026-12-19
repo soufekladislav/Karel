@@ -95,3 +95,6 @@ Příští přesun použije standardní cílový štítek. Více pracovních št
 nebo neznámý stav dál vyžaduje kontrolu. Přetažená karta ihned ukazuje
 „Ukládám“. Při chybě nebo po 45 s bez potvrzení se vrátí s varováním.
 Před opakováním použij Obnovit, protože zápis mohl na GitHubu proběhnout.
+
+## Pilot 2.0.61
+Schválený přesun do K realizaci v Karlovi automaticky zařadí běh pouze na povoleném pilotním repozitáři Karel. Po skutečném zahájení runner zapíše working, po kontrolách, testech a draft PR ověří testing. Při blokaci zůstává poslední skutečný stav; historie operací ukazuje důvod podle stavu běhu. Žádné automatické produkční nasazení. Náklady pouze v administraci AI Engine. Podrobnosti viz LIVE_REVIEW.md.

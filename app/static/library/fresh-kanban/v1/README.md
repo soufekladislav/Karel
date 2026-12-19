@@ -1,4 +1,11 @@
-# Fresh Kanban v1.0.1
+# Fresh Kanban v1.2.0
 Reusable board and detail editor; one instance per page in v1. Host Jinja loader includes the shared library root (parent of library/). Use import 'library/fresh-kanban/v1/kanban.html' as fresh_kanban, then fresh_kanban.assets(version) and fresh_kanban.render(lanes,source_id,can_move,can_refresh,source_name,item_name). lanes contain key,label,items; items contain number,title,state,movable,milestone_key,assignees,status_conflict. The number of lanes is derived from supplied data. Host calls FreshKanban.mount({source,board,transport,sourceName,itemName}) once. Source element provides refresh,empty,auto flags; standard filter and sync controls are optional. Transport promises: load(number,source_id,signal) -> {ok,issue}; save(number,source_id,FormData) -> {ok,issue,message}; move({number,lane,expected,repository}) -> {ok,status,labels,refresh_required?}; refresh({force}) -> {ok,refreshed,message}; editUrl(number) -> same-origin URL. Existing normalized issue contract includes number,title,body,body_html (ONLY server-escaped/sanitized),state,lane,lane_label,repository (source identifier),milestone,milestone_title,labels,assignees,revision,can_edit,can_move,status_conflict,updated_at,comments,comment_count,url. Adapter owns permissions, authoritative source, revision and confirmed persistence; component never uses local truth. Source-specific routes/tokens belong to host. Fresh Dialog and Fresh Design are dependencies. First host Karel, GitHub adapter. Other hosts must implement and test the data contract; no automatic adoption claimed.
 
 v1.0.1 — Přesun je do potvrzení pouze náhled. Adaptér musí při neověřeném výsledku odmítnout Promise a omezit čekání. Karta ukazuje průběh, další přesun stejné karty a obnova jsou blokované. Při chybě se obnoví původní pozice s varováním. Ověřený zápis s refresh_required zůstane v cíli.
+
+v1.1.0 — Volitelný transport.detailActions(root, issue, perform). Hostitel naplní
+vyhrazený prostor tlačítky. perform(async () => ({reload, message})) uzamkne
+detail při operaci, po potvrzeném zápisu s reload znovu načte zdroj a srovná
+kartu. Při editaci je rozšíření skryté. Hostitel rozhoduje o oprávněních.
+
+v1.2.0 — optional lane.description, host confirmation message including queue acknowledgement.
